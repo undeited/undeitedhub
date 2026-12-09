@@ -383,208 +383,103 @@ MiscTab:Button({
 })
 
 local antiFlingEnabled = undeitedhub.Toggles.antiFlingEnabled or false
-local antiFlingHeartbeat = nil
+local antiFlingGuards = {}
+local antiFlingDescConn = nil
+local antiFlingToggle = nil
+local settingAntiFlingToggle = false
 
-local lastSafePosition = nil
-local positionHistory = {}
-local flingDetected = false
-local recoveryMode = false
-local recoveryStartTime = 0
-local flingStartTime = 0
-
-local function CleanBodyMovers(character)
-    if not character then return end
-    for _, child in ipairs(character:GetDescendants()) do
-        if child:IsA("BodyVelocity") or child:IsA("BodyAngularVelocity") or 
-           child:IsA("BodyForce") or child:IsA("BodyGyro") or 
-           child:IsA("BodyPosition") or child:IsA("BodyThrust") then
-            child:Destroy()
-        end
-    end
+local function isLocalPart(part)
+    if not part or not part.Parent then return false end
+    local lp = game.Players.LocalPlayer
+    if game.Players:GetPlayerFromCharacter(part.Parent) == lp then return true end
+    local char = lp.Character
+    return char ~= nil and part:IsDescendantOf(char)
 end
 
-local function CleanWeldsAndConstraints(character)
-    if not character then return end
-    for _, child in ipairs(character:GetDescendants()) do
-        if child:IsA("Weld") or child:IsA("WeldConstraint") or 
-           child:IsA("Motor6D") or child:IsA("Snap") or child:IsA("RopeConstraint") then
-            local part0 = child.Part0
-            local part1 = child.Part1
-            local shouldRemove = false
-            if part0 and not part0:IsDescendantOf(character) then shouldRemove = true end
-            if part1 and not part1:IsDescendantOf(character) then shouldRemove = true end
-            if shouldRemove then
-                child:Destroy()
+local function guardPart(part)
+    if not part or antiFlingGuards[part] or isLocalPart(part) then return end
+
+    pcall(function()
+        part.CustomPhysicalProperties = PhysicalProperties.new(0.0001, 0, 0, 0, 0)
+    end)
+
+    local RunService = game:GetService("RunService")
+    local conn
+    conn = RunService.Heartbeat:Connect(function()
+        if not antiFlingEnabled or undeitedhub.IsClosed() or not part or not part.Parent or isLocalPart(part) then
+            if conn then
+                pcall(function() conn:Disconnect() end)
             end
-        end
-    end
-end
-
-local function ZeroCharacterVelocity(character, exceptRoot)
-    if not character then return end
-    local zero = Vector3.new(0, 0, 0)
-    for _, part in ipairs(character:GetDescendants()) do
-        if part:IsA("BasePart") and part ~= exceptRoot then
-            pcall(function()
-                part.Velocity = zero
-                part.RotVelocity = zero
-                part.AssemblyLinearVelocity = zero
-                part.AssemblyAngularVelocity = zero
-            end)
-        end
-    end
-end
-
-local function StrongAntiFling()
-    if not antiFlingEnabled or not _G.UNDEITEDHUB_WINDOW_VISIBLE then return end
-    if _G.UNDEITEDHUB_AUTOFARM_MOVING then return end
-
-    local localPlayer = game.Players.LocalPlayer
-    if not localPlayer then return end
-
-    local character = localPlayer.Character
-    if not character then return end
-    local root = character:FindFirstChild("HumanoidRootPart")
-    if not root then return end
-    local humanoid = character:FindFirstChildOfClass("Humanoid")
-    if not humanoid or humanoid.Health <= 0 then return end
-
-    local currentPos = root.Position
-    local currentVel = root.Velocity
-    local speed = currentVel.Magnitude
-
-    local state = humanoid:GetState()
-    local isJumpingOrFalling = (state == Enum.HumanoidStateType.Jumping or state == Enum.HumanoidStateType.Freefall)
-
-    if isJumpingOrFalling then
-        local horizontalVel = Vector3.new(currentVel.X, 0, currentVel.Z)
-        local vertVel = math.abs(currentVel.Y)
-        if horizontalVel.Magnitude < 30 and vertVel > 10 then
-            lastSafePosition = currentPos
-            positionHistory = {}
-            flingDetected = false
-            recoveryMode = false
+            antiFlingGuards[part] = nil
             return
         end
+        if not _G.UNDEITEDHUB_WINDOW_VISIBLE or _G.UNDEITEDHUB_AUTOFARM_MOVING then return end
+        pcall(function()
+            part.AssemblyLinearVelocity  = Vector3.zero
+            part.AssemblyAngularVelocity = Vector3.zero
+            part.CanCollide              = false
+        end)
+    end)
+    antiFlingGuards[part] = conn
+end
+
+local function scanForGuards()
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") and v.Name == "HumanoidRootPart" and not v.Anchored then
+            guardPart(v)
+        end
     end
+end
 
-    table.insert(positionHistory, currentPos)
-    if #positionHistory > 5 then table.remove(positionHistory, 1) end
+local function setAntiFling(state, fromToggle)
+    antiFlingEnabled = state
+    undeitedhub.Toggles.antiFlingEnabled = state
+    if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
 
-    local isStable = speed < 50 and not recoveryMode
-
-    if isStable and not flingDetected then
-        lastSafePosition = currentPos
-        CleanBodyMovers(character)
-        CleanWeldsAndConstraints(character)
-        return
-    end
-
-    local velocityThreshold = 100
-    local displacementThreshold = 15
-    local flingTriggered = false
-
-    if speed > velocityThreshold then
-        flingTriggered = true
-    elseif lastSafePosition and (currentPos - lastSafePosition).Magnitude > displacementThreshold then
-        flingTriggered = true
+    if state then
+        scanForGuards()
+        if not antiFlingDescConn then
+            antiFlingDescConn = workspace.DescendantAdded:Connect(function(part)
+                if not antiFlingEnabled or undeitedhub.IsClosed() then return end
+                if part:IsA("BasePart") and part.Name == "HumanoidRootPart" then
+                    task.delay(2, function()
+                        if antiFlingEnabled and part.Parent then
+                            guardPart(part)
+                        end
+                    end)
+                end
+            end)
+        end
     else
-        if #positionHistory >= 3 then
-            local avgSpeed = 0
-            for i = 2, #positionHistory do
-                avgSpeed = avgSpeed + (positionHistory[i] - positionHistory[i-1]).Magnitude
-            end
-            avgSpeed = avgSpeed / (#positionHistory - 1)
-            if avgSpeed > 25 then
-                flingTriggered = true
-            end
+        if antiFlingDescConn then
+            antiFlingDescConn:Disconnect()
+            antiFlingDescConn = nil
+        end
+        for part, conn in pairs(antiFlingGuards) do
+            pcall(function() conn:Disconnect() end)
+            antiFlingGuards[part] = nil
         end
     end
 
-    if flingTriggered then
-        if not flingDetected then
-            flingDetected = true
-            flingStartTime = tick()
-            recoveryMode = true
-            recoveryStartTime = tick()
-        end
-
-        root.Velocity = Vector3.new(0, 0, 0)
-        root.RotVelocity = Vector3.new(0, 0, 0)
-        root.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-        root.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
-
-        if lastSafePosition then
-            local ok = pcall(function()
-                character:PivotTo(CFrame.new(lastSafePosition + Vector3.new(0, 0.5, 0)))
-            end)
-            if not ok then
-                root.CFrame = CFrame.new(lastSafePosition + Vector3.new(0, 0.5, 0))
-            end
-        end
-
-        CleanBodyMovers(character)
-        CleanWeldsAndConstraints(character)
-        ZeroCharacterVelocity(character, root)
-
-        pcall(function() humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end)
-
-        return
-    end
-
-    if flingDetected and speed < 50 and (lastSafePosition and (currentPos - lastSafePosition).Magnitude < 5) then
-        flingDetected = false
-        recoveryMode = false
-        lastSafePosition = currentPos
-        positionHistory = {}
-        return
-    end
-
-    if recoveryMode and tick() - recoveryStartTime > 2 then
-        if lastSafePosition then
-            local ok = pcall(function()
-                character:PivotTo(CFrame.new(lastSafePosition + Vector3.new(0, 0.5, 0)))
-            end)
-            if not ok then
-                root.CFrame = CFrame.new(lastSafePosition + Vector3.new(0, 0.5, 0))
-            end
-            root.Velocity = Vector3.new(0, 0, 0)
-            root.RotVelocity = Vector3.new(0, 0, 0)
-            CleanBodyMovers(character)
-            CleanWeldsAndConstraints(character)
-            recoveryMode = false
-            flingDetected = false
-            positionHistory = {}
-        end
+    if not fromToggle and antiFlingToggle then
+        settingAntiFlingToggle = true
+        pcall(function() antiFlingToggle:SetValue(state) end)
+        settingAntiFlingToggle = false
     end
 end
 
-local function SetupAntiFling()
-    if antiFlingHeartbeat then
-        antiFlingHeartbeat:Disconnect()
-        antiFlingHeartbeat = nil
-    end
-    if antiFlingEnabled then
-        flingDetected = false
-        recoveryMode = false
-        lastSafePosition = nil
-        positionHistory = {}
-        antiFlingHeartbeat = undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(StrongAntiFling))
-    end
-end
-
-MiscTab:Toggle({
+antiFlingToggle = MiscTab:Toggle({
     Title = "Anti Fling",
     Value = antiFlingEnabled,
     Callback = function(state)
-        antiFlingEnabled = state
-        undeitedhub.Toggles.antiFlingEnabled = state
-        if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
-        SetupAntiFling()
+        if settingAntiFlingToggle then return end
+        setAntiFling(state, true)
     end
 })
 
-SetupAntiFling()
+if antiFlingEnabled then
+    setAntiFling(true, true)
+end
 
 local noclipEnabled = undeitedhub.Toggles.noclipEnabled or false
 local noclipConnection = nil
@@ -689,78 +584,99 @@ local function SafeNotify(data)
     end
 end
 
-local walkFlingEnabled = false
-local walkFlingConnection = nil
-local walkFlingSpeed = 10000
+local walkFlingEnabled = undeitedhub.Toggles.walkFlingEnabled or false
+local walkFlingSession = 0
+local walkFlingToggle = nil
+local settingWalkFlingToggle = false
 
-local function WalkFlingBurst(root, speed)
-    if not (root and root.Parent) then return end
+local function stopWalkFling()
+    walkFlingSession = walkFlingSession + 1
+end
+
+local function startWalkFling()
+    if not walkFlingEnabled or undeitedhub.IsClosed() then return end
+    walkFlingSession = walkFlingSession + 1
+    local mySession = walkFlingSession
     local RunService = game:GetService("RunService")
-    local movel = 0.1
-    local ok, v = pcall(function()
-        return root.Velocity
-    end)
-    if not ok or typeof(v) ~= "Vector3" then
-        v = Vector3.zero
-    end
-    pcall(function()
-        root.Velocity = v * speed + Vector3.new(0, speed, 0)
-    end)
 
-    RunService.RenderStepped:Wait()
-    if root and root.Parent then
-        pcall(function()
-            root.Velocity = v
-        end)
-    end
+    task.spawn(function()
+        while walkFlingEnabled and mySession == walkFlingSession and not undeitedhub.IsClosed() do
+            local currentChar = game.Players.LocalPlayer.Character
+            if not currentChar or not currentChar.Parent then break end
 
-    RunService.Stepped:Wait()
-    if root and root.Parent then
-        pcall(function()
-            root.Velocity = v + Vector3.new(0, movel, 0)
-        end)
-    end
-end
+            local root = currentChar:FindFirstChild("HumanoidRootPart")
+            local humanoid = currentChar:FindFirstChildOfClass("Humanoid")
 
-local function StopWalkFling()
-    walkFlingEnabled = false
-    if walkFlingConnection then
-        walkFlingConnection:Disconnect()
-        walkFlingConnection = nil
-    end
-end
-
-local function StartWalkFling()
-    if walkFlingConnection then return end
-    walkFlingEnabled = true
-    walkFlingConnection = undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(function()
-        if not walkFlingEnabled then return end
-        if undeitedhub.IsClosed() then return end
-        local lp = game.Players.LocalPlayer
-        local char = lp and lp.Character
-        local root = char and (char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso"))
-        if root then
-            WalkFlingBurst(root, walkFlingSpeed)
+            if root and humanoid and humanoid.Health > 0 then
+                RunService.Heartbeat:Wait()
+                local ok = pcall(function()
+                    local vel = root.AssemblyLinearVelocity
+                    root.AssemblyLinearVelocity = vel * 99999999 + Vector3.new(0, 99999999, 0)
+                    RunService.RenderStepped:Wait()
+                    root.AssemblyLinearVelocity = vel
+                    RunService.Stepped:Wait()
+                    root.AssemblyLinearVelocity = vel
+                end)
+                if not ok then
+                    task.wait()
+                end
+            else
+                RunService.Heartbeat:Wait()
+            end
         end
-    end))
+    end)
 end
 
-MiscTab:Toggle({
+local function setWalkFling(state, fromToggle)
+    walkFlingEnabled = state
+    undeitedhub.Toggles.walkFlingEnabled = state
+    if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
+
+    if state then
+        startWalkFling()
+    else
+        stopWalkFling()
+    end
+
+    SafeNotify({
+        Title = "Walk Fling",
+        Content = state and "Enabled (Q to toggle)" or "Disabled",
+        Duration = 2,
+    })
+
+    if not fromToggle and walkFlingToggle then
+        settingWalkFlingToggle = true
+        pcall(function() walkFlingToggle:SetValue(state) end)
+        settingWalkFlingToggle = false
+    end
+end
+
+undeitedhub.Track(game:GetService("UserInputService").InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if undeitedhub.IsClosed() then return end
+    if input.KeyCode == Enum.KeyCode.Q then
+        setWalkFling(not walkFlingEnabled)
+    end
+end))
+
+undeitedhub.Track(game.Players.LocalPlayer.CharacterAdded:Connect(function()
+    if walkFlingEnabled then
+        startWalkFling()
+    end
+end))
+
+walkFlingToggle = MiscTab:Toggle({
     Title = "Walk Fling",
-    Value = false,
+    Value = walkFlingEnabled,
     Callback = function(state)
-        if state then
-            StartWalkFling()
-        else
-            StopWalkFling()
-        end
-        SafeNotify({
-            Title = "Walk Fling",
-            Content = state and "Enabled" or "Disabled",
-            Duration = 2,
-        })
+        if settingWalkFlingToggle then return end
+        setWalkFling(state, true)
     end
 })
+
+if walkFlingEnabled then
+    startWalkFling()
+end
 
 local floatEnabled = false
 local floatPart = nil
@@ -942,14 +858,17 @@ undeitedhub.OnClose(function()
     SetupSpectate()
 
     antiFlingEnabled = false
-    if antiFlingHeartbeat then
-        antiFlingHeartbeat:Disconnect()
-        antiFlingHeartbeat = nil
+    if antiFlingDescConn then
+        pcall(function() antiFlingDescConn:Disconnect() end)
+        antiFlingDescConn = nil
     end
-    flingDetected = false
-    recoveryMode = false
-    lastSafePosition = nil
-    positionHistory = {}
+    for part, conn in pairs(antiFlingGuards) do
+        pcall(function() conn:Disconnect() end)
+        antiFlingGuards[part] = nil
+    end
+
+    walkFlingEnabled = false
+    stopWalkFling()
 
     local localPlayer = game.Players.LocalPlayer
     if localPlayer and localPlayer.Character then
@@ -965,6 +884,5 @@ undeitedhub.OnClose(function()
         StopNoclipLoop()
         noclipEnabled = false
     end
-    StopWalkFling()
     StopFloat()
 end)
