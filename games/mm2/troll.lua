@@ -3,9 +3,6 @@ local utils = undeitedhub.Utils
 local config = undeitedhub.Config
 local MathUtils = undeitedhub.MathUtils
 
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-
 if not undeitedhub.GetCurrentMurderer then
     function undeitedhub.GetCurrentMurderer()
         for _, player in ipairs(game.Players:GetPlayers()) do
@@ -469,164 +466,6 @@ undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(function()
     end
 end))
 
-local walkFlingEnabled = undeitedhub.Toggles.walkFlingEnabled or false
-local walkFlingSession = 0
-local walkFlingToggle = nil
-local settingWalkFlingToggle = false
-
-local function stopWalkFling()
-    walkFlingSession = walkFlingSession + 1
-end
-
-local function startWalkFling()
-    if not walkFlingEnabled or undeitedhub.IsClosed() then return end
-    walkFlingSession = walkFlingSession + 1
-    local mySession = walkFlingSession
-
-    task.spawn(function()
-        while walkFlingEnabled and mySession == walkFlingSession and not undeitedhub.IsClosed() do
-            local currentChar = game.Players.LocalPlayer.Character
-            if not currentChar or not currentChar.Parent then break end
-
-            local root = currentChar:FindFirstChild("HumanoidRootPart")
-            local humanoid = currentChar:FindFirstChildOfClass("Humanoid")
-
-            if root and humanoid and humanoid.Health > 0 then
-                RunService.Heartbeat:Wait()
-                local ok = pcall(function()
-                    local vel = root.AssemblyLinearVelocity
-                    root.AssemblyLinearVelocity = vel * 99999999 + Vector3.new(0, 99999999, 0)
-                    RunService.RenderStepped:Wait()
-                    root.AssemblyLinearVelocity = vel
-                    RunService.Stepped:Wait()
-                    root.AssemblyLinearVelocity = vel
-                end)
-                if not ok then
-                    task.wait()
-                end
-            else
-                RunService.Heartbeat:Wait()
-            end
-        end
-    end)
-end
-
-local function setWalkFling(state, fromToggle)
-    walkFlingEnabled = state
-    undeitedhub.Toggles.walkFlingEnabled = state
-    if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
-
-    if state then
-        startWalkFling()
-    else
-        stopWalkFling()
-    end
-
-    if not fromToggle and walkFlingToggle then
-        settingWalkFlingToggle = true
-        pcall(function() walkFlingToggle:SetValue(state) end)
-        settingWalkFlingToggle = false
-    end
-end
-
-local antiFlingEnabled = undeitedhub.Toggles.antiFlingEnabled or false
-local antiFlingGuards = {}
-local antiFlingDescConn = nil
-local antiFlingToggle = nil
-local settingAntiFlingToggle = false
-
-local function isLocalPart(part)
-    if not part or not part.Parent then return false end
-    local lp = game.Players.LocalPlayer
-    if game.Players:GetPlayerFromCharacter(part.Parent) == lp then return true end
-    local char = lp.Character
-    return char ~= nil and part:IsDescendantOf(char)
-end
-
-local function guardPart(part)
-    if not part or antiFlingGuards[part] or isLocalPart(part) then return end
-
-    pcall(function()
-        part.CustomPhysicalProperties = PhysicalProperties.new(0.0001, 0, 0, 0, 0)
-    end)
-
-    local conn
-    conn = RunService.Heartbeat:Connect(function()
-        if not antiFlingEnabled or undeitedhub.IsClosed() or not part or not part.Parent or isLocalPart(part) then
-            if conn then
-                pcall(function() conn:Disconnect() end)
-            end
-            antiFlingGuards[part] = nil
-            return
-        end
-        pcall(function()
-            part.AssemblyLinearVelocity  = Vector3.zero
-            part.AssemblyAngularVelocity = Vector3.zero
-            part.CanCollide              = false
-        end)
-    end)
-    antiFlingGuards[part] = conn
-end
-
-local function scanForGuards()
-    for _, v in ipairs(workspace:GetDescendants()) do
-        if v:IsA("BasePart") and v.Name == "HumanoidRootPart" and not v.Anchored then
-            guardPart(v)
-        end
-    end
-end
-
-local function setAntiFling(state, fromToggle)
-    antiFlingEnabled = state
-    undeitedhub.Toggles.antiFlingEnabled = state
-    if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
-
-    if state then
-        scanForGuards()
-        if not antiFlingDescConn then
-            antiFlingDescConn = workspace.DescendantAdded:Connect(function(part)
-                if not antiFlingEnabled or undeitedhub.IsClosed() then return end
-                if part:IsA("BasePart") and part.Name == "HumanoidRootPart" then
-                    task.delay(2, function()
-                        if antiFlingEnabled and part.Parent then
-                            guardPart(part)
-                        end
-                    end)
-                end
-            end)
-        end
-    else
-        if antiFlingDescConn then
-            antiFlingDescConn:Disconnect()
-            antiFlingDescConn = nil
-        end
-        for part, conn in pairs(antiFlingGuards) do
-            pcall(function() conn:Disconnect() end)
-            antiFlingGuards[part] = nil
-        end
-    end
-
-    if not fromToggle and antiFlingToggle then
-        settingAntiFlingToggle = true
-        pcall(function() antiFlingToggle:SetValue(state) end)
-        settingAntiFlingToggle = false
-    end
-end
-
-undeitedhub.Track(UserInputService.InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed then return end
-    if undeitedhub.IsClosed() then return end
-    if input.KeyCode == Enum.KeyCode.Q then
-        setWalkFling(not walkFlingEnabled)
-    end
-end))
-
-undeitedhub.Track(game.Players.LocalPlayer.CharacterAdded:Connect(function()
-    if walkFlingEnabled then
-        startWalkFling()
-    end
-end))
-
 TrollTab:Button({
     Title = "Fling Murderer",
     Callback = function()
@@ -678,48 +517,9 @@ TrollTab:Toggle({
     end
 })
 
-walkFlingToggle = TrollTab:Toggle({
-    Title = "Walk Fling (Q)",
-    Value = walkFlingEnabled,
-    Callback = function(state)
-        if settingWalkFlingToggle then return end
-        setWalkFling(state, true)
-    end
-})
-
-antiFlingToggle = TrollTab:Toggle({
-    Title = "Anti Fling",
-    Value = antiFlingEnabled,
-    Callback = function(state)
-        if settingAntiFlingToggle then return end
-        setAntiFling(state, true)
-    end
-})
-
-if walkFlingEnabled then
-    startWalkFling()
-end
-
-if antiFlingEnabled then
-    setAntiFling(true, true)
-end
-
 undeitedhub.OnClose(function()
     autoFlingMurdererEnabled = false
     autoFlingSheriffEnabled = false
-
-    walkFlingEnabled = false
-    stopWalkFling()
-
-    antiFlingEnabled = false
-    if antiFlingDescConn then
-        pcall(function() antiFlingDescConn:Disconnect() end)
-        antiFlingDescConn = nil
-    end
-    for part, conn in pairs(antiFlingGuards) do
-        pcall(function() conn:Disconnect() end)
-        antiFlingGuards[part] = nil
-    end
 
     if activeFling then
         local fling = activeFling
