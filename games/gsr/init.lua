@@ -1,13 +1,26 @@
 local BASE_URL = "https://raw.githubusercontent.com/undeited/undeitedhub/main/"
 
 local function HttpGet(url)
+    local errors = {}
     if game and type(game.HttpGet) == "function" then
-        return game:HttpGet(url)
+        local ok, result = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(result) == "string" and result ~= "" then
+            return result
+        end
+        errors[#errors + 1] = tostring(result)
     end
     if game and type(game.HttpGetAsync) == "function" then
-        return game:HttpGetAsync(url)
+        local ok, result = pcall(function()
+            return game:HttpGetAsync(url)
+        end)
+        if ok and type(result) == "string" and result ~= "" then
+            return result
+        end
+        errors[#errors + 1] = tostring(result)
     end
-    error("Unsupported executor: missing game:HttpGet or game:HttpGetAsync")
+    error(#errors > 0 and table.concat(errors, " | ") or "HTTP requests are unavailable")
 end
 
 local function LoadString(script, chunkName)
@@ -21,9 +34,14 @@ local function LoadString(script, chunkName)
 end
 
 local function LoadScript(name)
-    local script = HttpGet(BASE_URL .. name)
-    local fn, err = LoadString(script, name)
-    if not fn then error(err) end
+    local source = HttpGet(BASE_URL .. name)
+    if type(source) ~= "string" or source == "" then
+        error("Empty script response: " .. tostring(name))
+    end
+    local fn, err = LoadString(source, name)
+    if type(fn) ~= "function" then
+        error(err or "Unable to compile script: " .. tostring(name))
+    end
     return fn()
 end
 
@@ -65,7 +83,10 @@ undeitedhub.Utils = utils
 undeitedhub.Config = config
 undeitedhub.MathUtils = MathUtils
 undeitedhub.Toggles = undeitedhub.Toggles or {}
+undeitedhub.BASE_URL = BASE_URL
 undeitedhub.SettingsFile = "undeitedhub/" .. GAME_FOLDER .. "/settings.json"
+
+LoadScript("shared/cleanup.lua")
 
 local function ResolveThemeName(themeName)
     local available = config and config.themes or { "Default" }
@@ -128,10 +149,18 @@ local function SaveSettings()
             toggleKey = undeitedhub.ToggleKey or config.toggleKey or "K",
         }
 
-        if writefile and makefolder then
-            makefolder("undeitedhub")
-            makefolder("undeitedhub/" .. GAME_FOLDER)
-            writefile(undeitedhub.SettingsFile, game:GetService("HttpService"):JSONEncode(data))
+        if writefile then
+            pcall(function()
+                if makefolder then
+                    if not isfolder or not isfolder("undeitedhub") then
+                        pcall(makefolder, "undeitedhub")
+                    end
+                    if not isfolder or not isfolder("undeitedhub/" .. GAME_FOLDER) then
+                        pcall(makefolder, "undeitedhub/" .. GAME_FOLDER)
+                    end
+                end
+                writefile(undeitedhub.SettingsFile, game:GetService("HttpService"):JSONEncode(data))
+            end)
         end
 
         _G.UNDEITEDHUB_STORAGE = _G.UNDEITEDHUB_STORAGE or {}
@@ -160,35 +189,26 @@ local Window = WindUI:CreateWindow({
     ScrollBarEnabled = false,
 })
 
-Window:SetToggleKey(Enum.KeyCode[undeitedhub.ToggleKey])
+local toggleKey = Enum.KeyCode[undeitedhub.ToggleKey]
+if not toggleKey then
+    undeitedhub.ToggleKey = "K"
+    toggleKey = Enum.KeyCode.K
+end
+if type(Window.SetToggleKey) == "function" then
+    Window:SetToggleKey(toggleKey)
+end
 
 undeitedhub.Window = Window
 undeitedhub.SaveSettings = SaveSettings
 undeitedhub.LoadSettings = LoadSettings
 
 _G.UNDEITEDHUB_WINDOW_VISIBLE = true
--- WindUI windows have no .Frame, so the AncestryChanged hook below never fires.
--- OnDestroy runs when the X button's "Close Window" is confirmed (minimize/toggle key don't trigger it).
-pcall(function()
-    Window:OnDestroy(function()
-        _G.UNDEITEDHUB_WINDOW_VISIBLE = false
-        if undeitedhub and undeitedhub.DisableAll then
-            pcall(undeitedhub.DisableAll)
-        end
-    end)
-end)
+undeitedhub.HookWindow(Window)
 local frame = Window.Frame
 if frame then
-    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+    undeitedhub.Track(frame:GetPropertyChangedSignal("Visible"):Connect(function()
         _G.UNDEITEDHUB_WINDOW_VISIBLE = frame.Visible
-    end)
-    frame.AncestryChanged:Connect(function()
-        if not frame.Parent then
-            if undeitedhub.DisableAll then
-                undeitedhub.DisableAll()
-            end
-        end
-    end)
+    end))
 end
 
 local function SafeLoad(name)

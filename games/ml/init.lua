@@ -1,13 +1,26 @@
 local BASE_URL = "https://raw.githubusercontent.com/undeited/undeitedhub/main/"
 
 local function HttpGet(url)
+    local errors = {}
     if game and type(game.HttpGet) == "function" then
-        return game:HttpGet(url)
+        local ok, result = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(result) == "string" and result ~= "" then
+            return result
+        end
+        errors[#errors + 1] = tostring(result)
     end
     if game and type(game.HttpGetAsync) == "function" then
-        return game:HttpGetAsync(url)
+        local ok, result = pcall(function()
+            return game:HttpGetAsync(url)
+        end)
+        if ok and type(result) == "string" and result ~= "" then
+            return result
+        end
+        errors[#errors + 1] = tostring(result)
     end
-    return nil
+    error(#errors > 0 and table.concat(errors, " | ") or "HTTP requests are unavailable")
 end
 
 local function LoadString(script, chunkName)
@@ -17,21 +30,39 @@ local function LoadString(script, chunkName)
     if type(load) == "function" then
         return load(script, chunkName)
     end
-    return nil
+    error("Unsupported executor: missing loadstring or load")
 end
 
 local function LoadScript(name)
-    local script = HttpGet(BASE_URL .. name)
-    if not script then return nil end
-    local fn, err = LoadString(script, name)
-    if not fn then return nil end
+    local source = HttpGet(BASE_URL .. name)
+    if type(source) ~= "string" or source == "" then
+        error("Empty script response: " .. tostring(name))
+    end
+    local fn, err = LoadString(source, name)
+    if type(fn) ~= "function" then
+        error(err or "Unable to compile script: " .. tostring(name))
+    end
     return fn()
 end
 
 local function CheckExecutor()
-    if not game or not Instance or not task or not pcall then return false end
-    if not (type(loadstring) == "function" or type(load) == "function") then return false end
-    if not (type(game.HttpGet) == "function" or type(game.HttpGetAsync) == "function") then return false end
+    local missing = {}
+    if not game then table.insert(missing, "game") end
+    if not Instance then table.insert(missing, "Instance") end
+    if not task then table.insert(missing, "task") end
+    if not pcall then table.insert(missing, "pcall") end
+    if not (type(loadstring) == "function" or type(load) == "function") then table.insert(missing, "loadstring/load") end
+    if not (game and (type(game.HttpGet) == "function" or type(game.HttpGetAsync) == "function")) then table.insert(missing, "game:HttpGet or game:HttpGetAsync") end
+    if #missing > 0 then
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "Executor Incompatible",
+                Text = "Missing executor support: " .. table.concat(missing, ", "),
+                Duration = 5,
+            })
+        end)
+        return false
+    end
     return true
 end
 
@@ -54,7 +85,10 @@ undeitedhub.Utils = utils
 undeitedhub.Config = config
 undeitedhub.MathUtils = MathUtils
 undeitedhub.Toggles = undeitedhub.Toggles or {}
+undeitedhub.BASE_URL = BASE_URL
 undeitedhub.SettingsFile = "undeitedhub/" .. GAME_FOLDER .. "/settings.json"
+
+LoadScript("shared/cleanup.lua")
 
 local function ResolveThemeName(themeName)
     local available = config and config.themes or { "Default" }
@@ -117,10 +151,18 @@ local function SaveSettings()
             toggleKey = undeitedhub.ToggleKey or config.toggleKey or "K",
         }
 
-        if writefile and makefolder then
-            makefolder("undeitedhub")
-            makefolder("undeitedhub/" .. GAME_FOLDER)
-            writefile(undeitedhub.SettingsFile, game:GetService("HttpService"):JSONEncode(data))
+        if writefile then
+            pcall(function()
+                if makefolder then
+                    if not isfolder or not isfolder("undeitedhub") then
+                        pcall(makefolder, "undeitedhub")
+                    end
+                    if not isfolder or not isfolder("undeitedhub/" .. GAME_FOLDER) then
+                        pcall(makefolder, "undeitedhub/" .. GAME_FOLDER)
+                    end
+                end
+                writefile(undeitedhub.SettingsFile, game:GetService("HttpService"):JSONEncode(data))
+            end)
         end
 
         _G.UNDEITEDHUB_STORAGE = _G.UNDEITEDHUB_STORAGE or {}
@@ -129,6 +171,8 @@ local function SaveSettings()
 end
 
 LoadSettings()
+undeitedhub.Toggles.autoHalloweenBoss = nil
+undeitedhub.Toggles.halloweenBossSelection = nil
 undeitedhub.ToggleKey = undeitedhub.ToggleKey or config.toggleKey or "K"
 
 local themeToApply = ResolveThemeName(undeitedhub.CurrentTheme or "Default")
@@ -149,37 +193,53 @@ local Window = WindUI:CreateWindow({
     ScrollBarEnabled = false,
 })
 
-Window:SetToggleKey(Enum.KeyCode[undeitedhub.ToggleKey])
+local toggleKey = Enum.KeyCode[undeitedhub.ToggleKey]
+if not toggleKey then
+    undeitedhub.ToggleKey = "K"
+    toggleKey = Enum.KeyCode.K
+end
+if type(Window.SetToggleKey) == "function" then
+    Window:SetToggleKey(toggleKey)
+end
 
 undeitedhub.Window = Window
 undeitedhub.SaveSettings = SaveSettings
 undeitedhub.LoadSettings = LoadSettings
 
 _G.UNDEITEDHUB_WINDOW_VISIBLE = true
-pcall(function()
-    Window:OnDestroy(function()
-        _G.UNDEITEDHUB_WINDOW_VISIBLE = false
-        if undeitedhub and undeitedhub.DisableAll then
-            pcall(undeitedhub.DisableAll)
-        end
-    end)
-end)
+undeitedhub.HookWindow(Window)
 local frame = Window.Frame
 if frame then
-    frame:GetPropertyChangedSignal("Visible"):Connect(function()
+    undeitedhub.Track(frame:GetPropertyChangedSignal("Visible"):Connect(function()
         _G.UNDEITEDHUB_WINDOW_VISIBLE = frame.Visible
-    end)
-    frame.AncestryChanged:Connect(function()
-        if not frame.Parent then
-            if undeitedhub.DisableAll then
-                undeitedhub.DisableAll()
-            end
-        end
-    end)
+    end))
 end
 
 local function SafeLoad(name)
-    pcall(LoadScript, name)
+    local success, err = pcall(LoadScript, name)
+    if success then return true end
+    local message = tostring(err):sub(1, 200)
+    local notified = pcall(function()
+        if WindUI and type(WindUI.Notify) == "function" then
+            WindUI:Notify({
+                Title = "Error: " .. name,
+                Content = message,
+                Duration = 6,
+            })
+        else
+            error("Notification service unavailable")
+        end
+    end)
+    if not notified then
+        pcall(function()
+            game:GetService("StarterGui"):SetCore("SendNotification", {
+                Title = "Error: " .. name,
+                Text = message,
+                Duration = 6,
+            })
+        end)
+    end
+    return false
 end
 
 SafeLoad("games/ml/esp.lua")
@@ -209,4 +269,6 @@ if undeitedhub.RestoreStates then
     undeitedhub.RestoreStates()
 end
 
+undeitedhub.Toggles.autoHalloweenBoss = nil
+undeitedhub.Toggles.halloweenBossSelection = nil
 SaveSettings()

@@ -78,23 +78,27 @@ function MathUtils.Logistic(x, k, x0)
 end
 
 function MathUtils.Tanh(x)
-    return (math.exp(x) - math.exp(-x)) / (math.exp(x) + math.exp(-x))
+    local magnitude = math.exp(-2 * math.abs(x))
+    local result = (1 - magnitude) / (1 + magnitude)
+    return x < 0 and -result or result
 end
 
 function MathUtils.Coth(x)
-    local sinh = (math.exp(x) - math.exp(-x)) / 2
-    local cosh = (math.exp(x) + math.exp(-x)) / 2
-    if math.abs(sinh) < EPSILON then return 0 end
-    return cosh / sinh
+    if math.abs(x) < EPSILON then return 0 end
+    local magnitude = math.exp(-2 * math.abs(x))
+    local result = (1 + magnitude) / (1 - magnitude)
+    return x < 0 and -result or result
 end
 
 function MathUtils.Sech(x)
-    return 2 / (math.exp(x) + math.exp(-x))
+    return 2 * math.exp(-math.abs(x)) / (1 + math.exp(-2 * math.abs(x)))
 end
 
 function MathUtils.Csch(x)
     if math.abs(x) < EPSILON then return 0 end
-    return 2 / (math.exp(x) - math.exp(-x))
+    local magnitude = math.exp(-math.abs(x))
+    local result = 2 * magnitude / (1 - magnitude * magnitude)
+    return x < 0 and -result or result
 end
 
 function MathUtils.Asinh(x)
@@ -194,14 +198,27 @@ function MathUtils.Beta(a, b)
 end
 
 function MathUtils.Binomial(n, k)
-    if k < 0 or k > n then return 0 end
-    return MathUtils.Factorial(n) / (MathUtils.Factorial(k) * MathUtils.Factorial(n - k))
+    if n < 0 or k < 0 or n ~= math.floor(n) or k ~= math.floor(k) or k > n then
+        return 0
+    end
+
+    k = math.min(k, n - k)
+    local result = 1
+    for i = 1, k do
+        result = result * (n - k + i) / i
+    end
+    return result
 end
 
 function MathUtils.Permutation(n, k)
-    if k < 0 or k > n then return 0 end
+    if n < 0 or k < 0 or n ~= math.floor(n) or k ~= math.floor(k) or k > n then
+        return 0
+    end
+
     local result = 1
-    for i = n - k + 1, n do result = result * i end
+    for i = n - k + 1, n do
+        result = result * i
+    end
     return result
 end
 
@@ -220,8 +237,9 @@ function MathUtils.LCM(a, b)
 end
 
 function MathUtils.IsPrime(n)
-    n = math.floor(n)
-    if n < 2 then return false end
+    if type(n) ~= "number" or n ~= math.floor(n) or n < 2 then
+        return false
+    end
     if n < 4 then return true end
     if n % 2 == 0 then return false end
     local i = 3
@@ -263,9 +281,15 @@ function MathUtils.PrimeFactors(n)
 end
 
 function MathUtils.NthRoot(x, n)
-    if n == 0 then return 0 end
-    if x < 0 and n % 2 == 0 then return 0 end
-    if x < 0 then return -((-x) ^ (1 / n)) end
+    if n == 0 or (x < 0 and n ~= math.floor(n)) or (x < 0 and n % 2 == 0) then
+        return 0
+    end
+    if x == 0 and n < 0 then
+        return 0
+    end
+    if x < 0 then
+        return -((-x) ^ (1 / n))
+    end
     return x ^ (1 / n)
 end
 
@@ -306,9 +330,13 @@ end
 function MathUtils.Wrap(x, min, max)
     local range = max - min
     if range <= 0 then return min end
-    while x < min do x = x + range end
-    while x > max do x = x - range end
-    return x
+    if x >= min and x <= max then return x end
+
+    local wrapped = (x - min) % range
+    if wrapped == 0 and x > min then
+        return max
+    end
+    return min + wrapped
 end
 
 function MathUtils.WrapAngle(radians)
@@ -328,21 +356,25 @@ function MathUtils.AngleLerp(a, b, t)
 end
 
 function MathUtils.MoveTowards(current, target, maxDelta)
+    maxDelta = math.abs(maxDelta)
     local delta = target - current
     if math.abs(delta) <= maxDelta then return target end
     return current + MathUtils.Sign(delta) * maxDelta
 end
 
 function MathUtils.MoveTowardsAngle(current, target, maxDelta)
+    maxDelta = math.abs(maxDelta)
     local diff = MathUtils.AngleDifference(current, target)
     if math.abs(diff) <= maxDelta then return target end
     return current + MathUtils.Sign(diff) * maxDelta
 end
 
 function MathUtils.SmoothDamp(current, target, velocity, smoothTime, maxSpeed, deltaTime)
-    smoothTime = math.max(0.0001, smoothTime)
-    deltaTime = deltaTime or (1 / 60)
-    maxSpeed = maxSpeed or math.huge
+    velocity = velocity or 0
+    smoothTime = math.max(0.0001, smoothTime or 0.0001)
+    deltaTime = math.max(0, deltaTime or (1 / 60))
+    if deltaTime <= EPSILON then return current, velocity end
+    maxSpeed = math.abs(maxSpeed or math.huge)
     local omega = 2 / smoothTime
     local x = omega * deltaTime
     local exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x)
@@ -362,7 +394,11 @@ function MathUtils.SmoothDamp(current, target, velocity, smoothTime, maxSpeed, d
 end
 
 function MathUtils.DampedSpring(current, target, velocity, stiffness, damping, deltaTime)
-    deltaTime = deltaTime or (1 / 60)
+    velocity = velocity or 0
+    deltaTime = math.max(0, deltaTime or (1 / 60))
+    if deltaTime <= EPSILON then return current, velocity end
+    stiffness = math.max(0, stiffness or 0)
+    damping = math.max(0, damping or 0)
     local force = -stiffness * (current - target)
     local dampingForce = -damping * velocity
     local acceleration = force + dampingForce
@@ -372,27 +408,37 @@ function MathUtils.DampedSpring(current, target, velocity, stiffness, damping, d
 end
 
 function MathUtils.SmoothVelocity(history, maxSamples)
-    if #history < 2 then return Vector3.new(0, 0, 0) end
+    if type(history) ~= "table" or #history < 2 then
+        return Vector3.new(0, 0, 0)
+    end
+
+    maxSamples = math.max(1, math.floor(maxSamples or (#history - 1)))
     local sum = Vector3.new(0, 0, 0)
     local count = 0
-    for i = math.max(1, #history - maxSamples + 1), #history do
-        local prev = history[i - 1] and history[i - 1] or history[i]
-        local dt = history[i].time - prev.time
+    local firstIndex = math.max(2, #history - maxSamples + 1)
+
+    for i = firstIndex, #history do
+        local current = history[i]
+        local previous = history[i - 1]
+        local dt = current.time - previous.time
         if dt > 0 and dt < 0.3 then
-            local vel = (history[i].pos - prev.pos) / dt
-            if vel.Magnitude < 500 then
-                sum = sum + vel
+            local velocity = (current.pos - previous.pos) / dt
+            if velocity.Magnitude < 500 then
+                sum = sum + velocity
                 count = count + 1
             end
         end
     end
+
     if count == 0 then return Vector3.new(0, 0, 0) end
     return sum / count
 end
 
 function MathUtils.WeightedVelocity(history, decay)
-    if #history < 2 then return Vector3.new(0, 0, 0) end
-    decay = decay or 0.7
+    if type(history) ~= "table" or #history < 2 then
+        return Vector3.new(0, 0, 0)
+    end
+    decay = MathUtils.Clamp(decay or 0.7, 0, 1)
     local sum = Vector3.new(0, 0, 0)
     local weightSum = 0
     local weight = 1
@@ -413,6 +459,8 @@ function MathUtils.WeightedVelocity(history, decay)
 end
 
 function MathUtils.PredictPosition(origin, targetPos, targetVel, bulletSpeed, gravity)
+    bulletSpeed = math.abs(bulletSpeed or 0)
+    if bulletSpeed <= EPSILON then return targetPos end
     gravity = gravity or Vector3.new(0, -workspace.Gravity, 0)
     local relativePos = targetPos - origin
     local travelTime = relativePos.Magnitude / bulletSpeed
@@ -422,7 +470,9 @@ function MathUtils.PredictPosition(origin, targetPos, targetVel, bulletSpeed, gr
 end
 
 function MathUtils.PredictPositionIterative(origin, targetPos, targetVel, bulletSpeed, gravity, iterations)
-    iterations = iterations or 5
+    bulletSpeed = math.abs(bulletSpeed or 0)
+    if bulletSpeed <= EPSILON then return targetPos end
+    iterations = math.max(1, math.floor(iterations or 5))
     gravity = gravity or Vector3.new(0, -workspace.Gravity, 0)
     local guess = targetPos
     for _ = 1, iterations do
@@ -435,55 +485,82 @@ function MathUtils.PredictPositionIterative(origin, targetPos, targetVel, bullet
 end
 
 function MathUtils.SolveBallisticAngle(origin, target, speed, gravity)
-    gravity = gravity or -workspace.Gravity
+    speed = math.abs(speed or 0)
+    if speed <= EPSILON then return nil end
+
+    local downwardGravity = math.abs(gravity or workspace.Gravity)
     local dx = target.X - origin.X
     local dz = target.Z - origin.Z
     local horizontal = math.sqrt(dx * dx + dz * dz)
     local dy = target.Y - origin.Y
+
+    if horizontal <= EPSILON then
+        local angle = dy >= 0 and HALF_PI or -HALF_PI
+        return angle, angle
+    end
+
+    if downwardGravity <= EPSILON then
+        local angle = math.atan2(dy, horizontal)
+        return angle, angle
+    end
+
     local speedSq = speed * speed
-    local disc = speedSq * speedSq - gravity * (gravity * horizontal * horizontal + 2 * dy * speedSq)
-    if disc < 0 then return nil end
-    local sqrtDisc = math.sqrt(disc)
-    local angleLow = math.atan2(speedSq - sqrtDisc, gravity * horizontal)
-    local angleHigh = math.atan2(speedSq + sqrtDisc, gravity * horizontal)
-    return angleLow, angleHigh
+    local discriminant = speedSq * speedSq - downwardGravity * (downwardGravity * horizontal * horizontal + 2 * dy * speedSq)
+    if discriminant < 0 then return nil end
+
+    local root = math.sqrt(discriminant)
+    local denominator = downwardGravity * horizontal
+    local low = math.atan2(speedSq - root, denominator)
+    local high = math.atan2(speedSq + root, denominator)
+    return low, high
 end
 
 function MathUtils.BallisticTrajectory(origin, target, speed, gravity)
-    gravity = gravity or -workspace.Gravity
+    speed = math.abs(speed or 0)
+    if speed <= EPSILON then return nil end
+
     local dx = target.X - origin.X
     local dz = target.Z - origin.Z
     local horizontal = math.sqrt(dx * dx + dz * dz)
     local dy = target.Y - origin.Y
-    local speedSq = speed * speed
-    local disc = speedSq * speedSq - gravity * (gravity * horizontal * horizontal + 2 * dy * speedSq)
-    if disc < 0 then return nil end
-    local sqrtDisc = math.sqrt(disc)
-    local angle = math.atan2(speedSq - sqrtDisc, gravity * horizontal)
-    local vx = math.cos(angle) * speed
-    local vy = math.sin(angle) * speed
-    local dirX = dx / horizontal
-    local dirZ = dz / horizontal
-    return Vector3.new(vx * dirX, vy, vx * dirZ)
+
+    if horizontal <= EPSILON then
+        return Vector3.new(0, dy >= 0 and speed or -speed, 0)
+    end
+
+    local angle = MathUtils.SolveBallisticAngle(origin, target, speed, gravity)
+    if not angle then return nil end
+
+    local horizontalSpeed = math.cos(angle) * speed
+    local verticalSpeed = math.sin(angle) * speed
+    local directionX = dx / horizontal
+    local directionZ = dz / horizontal
+    return Vector3.new(horizontalSpeed * directionX, verticalSpeed, horizontalSpeed * directionZ)
 end
 
 function MathUtils.SolveTravelTime(origin, target, targetVel, bulletSpeed)
+    bulletSpeed = math.abs(bulletSpeed or 0)
+    if bulletSpeed <= EPSILON then return nil end
+
     local relativePos = target - origin
     local a = targetVel:Dot(targetVel) - bulletSpeed * bulletSpeed
     local b = 2 * relativePos:Dot(targetVel)
     local c = relativePos:Dot(relativePos)
     if math.abs(a) < EPSILON then
-        if math.abs(b) < EPSILON then return nil end
-        return -c / b
+        if math.abs(b) < EPSILON then
+            return c < EPSILON and 0 or nil
+        end
+        local time = -c / b
+        return time >= 0 and time or nil
     end
     local disc = b * b - 4 * a * c
     if disc < 0 then return nil end
     local sqrtDisc = math.sqrt(disc)
     local t1 = (-b - sqrtDisc) / (2 * a)
     local t2 = (-b + sqrtDisc) / (2 * a)
-    if t1 > 0 and t2 > 0 then return math.min(t1, t2) end
-    if t1 > 0 then return t1 end
-    if t2 > 0 then return t2 end
+    if t1 >= 0 and t2 >= 0 then return math.min(t1, t2) end
+    if t1 >= 0 then return t1 end
+    if t2 >= 0 then return t2 end
     return nil
 end
 
@@ -494,8 +571,9 @@ function MathUtils.PredictLinearIntercept(origin, target, targetVel, bulletSpeed
 end
 
 function MathUtils.SmoothVector(current, target, smoothing, deltaTime)
-    deltaTime = deltaTime or (1 / 60)
-    smoothing = math.max(0, smoothing)
+    deltaTime = math.max(0, deltaTime or (1 / 60))
+    smoothing = math.max(0, smoothing or 0)
+    if deltaTime <= EPSILON or smoothing <= EPSILON then return current end
     local alpha = 1 - math.exp(-smoothing * deltaTime)
     return current + (target - current) * alpha
 end
@@ -505,13 +583,17 @@ function MathUtils.LerpVector(a, b, t)
 end
 
 function MathUtils.ClampMagnitude(v, max)
+    max = math.max(0, max or 0)
     if v.Magnitude > max then return v.Unit * max end
     return v
 end
 
 function MathUtils.ClampMagnitudeMin(v, min)
-    local m = v.Magnitude
-    if m < min and m > EPSILON then return v.Unit * min end
+    min = math.max(0, min or 0)
+    local magnitude = v.Magnitude
+    if magnitude < min and magnitude > EPSILON then
+        return v.Unit * min
+    end
     return v
 end
 
@@ -542,11 +624,13 @@ function MathUtils.RejectVector(a, b)
 end
 
 function MathUtils.ReflectVector(v, normal)
+    if normal.Magnitude < EPSILON then return v end
     local n = normal.Unit
     return v - 2 * v:Dot(n) * n
 end
 
 function MathUtils.RefractVector(v, normal, eta)
+    if normal.Magnitude < EPSILON or v.Magnitude < EPSILON then return nil end
     local n = normal.Unit
     local cosi = -v.Unit:Dot(n)
     local k = 1 - eta * eta * (1 - cosi * cosi)
@@ -555,6 +639,7 @@ function MathUtils.RefractVector(v, normal, eta)
 end
 
 function MathUtils.RotateAroundAxis(v, axis, angle)
+    if axis.Magnitude < EPSILON then return v end
     axis = axis.Unit
     local cos = math.cos(angle)
     local sin = math.sin(angle)
@@ -631,22 +716,51 @@ function MathUtils.CFrameToTable(cf)
 end
 
 function MathUtils.TableToCFrame(t)
-    if not t.Position or not t.LookVector then
+    if type(t) ~= "table" or type(t.Position) ~= "table" or type(t.LookVector) ~= "table" then
         return CFrame.new()
     end
-    local pos = MathUtils.TableToVector(t.Position)
+
+    local position = MathUtils.TableToVector(t.Position)
     local look = MathUtils.TableToVector(t.LookVector)
-    local up = MathUtils.TableToVector(t.UpVector)
-    return CFrame.lookAt(pos, pos + look, up)
+    local up = type(t.UpVector) == "table" and MathUtils.TableToVector(t.UpVector) or Vector3.new(0, 1, 0)
+
+    if look.Magnitude < EPSILON then
+        return CFrame.new(position)
+    end
+    if up.Magnitude < EPSILON or math.abs(look.Unit:Dot(up.Unit)) > 0.999 then
+        up = Vector3.new(0, 1, 0)
+        if math.abs(look.Unit:Dot(up)) > 0.999 then
+            up = Vector3.new(1, 0, 0)
+        end
+    end
+
+    return CFrame.lookAt(position, position + look, up)
 end
 
 function MathUtils.MatrixMultiply(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" or #a == 0 or #b == 0 or type(a[1]) ~= "table" or type(b[1]) ~= "table" then
+        return nil
+    end
+
+    local inner = #a[1]
+    local columns = #b[1]
+    if inner == 0 or #b ~= inner then
+        return nil
+    end
+
+    for i = 1, #a do
+        if type(a[i]) ~= "table" or #a[i] ~= inner then return nil end
+    end
+    for i = 1, #b do
+        if type(b[i]) ~= "table" or #b[i] ~= columns then return nil end
+    end
+
     local result = {}
     for i = 1, #a do
         result[i] = {}
-        for j = 1, #b[1] do
+        for j = 1, columns do
             local sum = 0
-            for k = 1, #b do
+            for k = 1, inner do
                 sum = sum + a[i][k] * b[k][j]
             end
             result[i][j] = sum
@@ -655,12 +769,21 @@ function MathUtils.MatrixMultiply(a, b)
     return result
 end
 
-function MathUtils.MatrixTranspose(m)
+function MathUtils.MatrixTranspose(matrix)
+    if type(matrix) ~= "table" or #matrix == 0 or type(matrix[1]) ~= "table" then
+        return {}
+    end
+
+    local columns = #matrix[1]
     local result = {}
-    for i = 1, #m[1] do
-        result[i] = {}
-        for j = 1, #m do
-            result[i][j] = m[j][i]
+    for i = 1, #matrix do
+        if type(matrix[i]) ~= "table" or #matrix[i] ~= columns then return nil end
+    end
+
+    for column = 1, columns do
+        result[column] = {}
+        for row = 1, #matrix do
+            result[column][row] = matrix[row][column]
         end
     end
     return result
@@ -692,10 +815,22 @@ function MathUtils.SolveQuadratic(a, b, c)
         if math.abs(b) < EPSILON then return nil end
         return -c / b
     end
-    local disc = b * b - 4 * a * c
-    if disc < 0 then return nil end
-    local sqrtDisc = math.sqrt(disc)
-    return (-b + sqrtDisc) / (2 * a), (-b - sqrtDisc) / (2 * a)
+
+    local discriminant = b * b - 4 * a * c
+    if discriminant < 0 then return nil end
+
+    local root = math.sqrt(discriminant)
+    if root < EPSILON then
+        local value = -b / (2 * a)
+        return value, value
+    end
+
+    local q = -0.5 * (b + (b >= 0 and root or -root))
+    if math.abs(q) < EPSILON then
+        return (-b + root) / (2 * a), (-b - root) / (2 * a)
+    end
+
+    return q / a, c / q
 end
 
 function MathUtils.SolveCubic(a, b, c, d)
@@ -781,7 +916,7 @@ function MathUtils.Secant(f, x0, x1, tolerance, maxIter)
 end
 
 function MathUtils.TrapezoidalIntegral(f, a, b, n)
-    n = n or 100
+    n = math.max(1, math.floor(n or 100))
     local h = (b - a) / n
     local sum = (f(a) + f(b)) / 2
     for i = 1, n - 1 do
@@ -791,7 +926,7 @@ function MathUtils.TrapezoidalIntegral(f, a, b, n)
 end
 
 function MathUtils.SimpsonIntegral(f, a, b, n)
-    n = n or 100
+    n = math.max(2, math.floor(n or 100))
     if n % 2 == 1 then n = n + 1 end
     local h = (b - a) / n
     local sum = f(a) + f(b)
@@ -807,12 +942,12 @@ function MathUtils.SimpsonIntegral(f, a, b, n)
 end
 
 function MathUtils.NumericalDerivative(f, x, h)
-    h = h or 1e-6
+    h = math.max(EPSILON, math.abs(h or 1e-6))
     return (f(x + h) - f(x - h)) / (2 * h)
 end
 
 function MathUtils.SecondDerivative(f, x, h)
-    h = h or 1e-5
+    h = math.max(EPSILON, math.abs(h or 1e-5))
     return (f(x + h) - 2 * f(x) + f(x - h)) / (h * h)
 end
 
@@ -860,16 +995,23 @@ function MathUtils.CatmullRom(p0, p1, p2, p3, t)
 end
 
 function MathUtils.LagrangeInterpolate(points, x)
+    if type(points) ~= "table" or #points == 0 then return nil end
+
     local result = 0
     local n = #points
     for i = 1, n do
-        local term = points[i].y
+        local point = points[i]
+        if type(point) ~= "table" or type(point.x) ~= "number" or type(point.y) ~= "number" then
+            return nil
+        end
+
+        local term = point.y
         for j = 1, n do
             if i ~= j then
-                local denom = points[i].x - points[j].x
-                if math.abs(denom) > EPSILON then
-                    term = term * (x - points[j].x) / denom
-                end
+                local other = points[j]
+                local denominator = point.x - other.x
+                if math.abs(denominator) <= EPSILON then return nil end
+                term = term * (x - other.x) / denominator
             end
         end
         result = result + term
@@ -958,6 +1100,7 @@ function MathUtils.ArrayMax(arr)
 end
 
 function MathUtils.ArrayRange(arr)
+    if type(arr) ~= "table" or #arr == 0 then return 0 end
     return MathUtils.ArrayMax(arr) - MathUtils.ArrayMin(arr)
 end
 
@@ -1045,7 +1188,7 @@ function MathUtils.MovingAverage(arr, window)
 end
 
 function MathUtils.ExponentialMovingAverage(arr, alpha)
-    alpha = alpha or 0.5
+    alpha = MathUtils.Saturate(alpha or 0.5)
     if #arr == 0 then return {} end
     local result = { arr[1] }
     for i = 2, #arr do
@@ -1057,8 +1200,15 @@ end
 function MathUtils.PearsonCorrelation(x, y)
     local n = math.min(#x, #y)
     if n < 2 then return 0 end
-    local meanX = MathUtils.ArrayMean(x)
-    local meanY = MathUtils.ArrayMean(y)
+
+    local sumX = 0
+    local sumY = 0
+    for i = 1, n do
+        sumX = sumX + x[i]
+        sumY = sumY + y[i]
+    end
+    local meanX = sumX / n
+    local meanY = sumY / n
     local num = 0
     local denX = 0
     local denY = 0
@@ -1123,46 +1273,77 @@ function MathUtils.PowerRegression(x, y)
 end
 
 function MathUtils.PolynomialRegression(x, y, degree)
-    degree = degree or 2
+    degree = math.floor(degree or 2)
     local n = math.min(#x, #y)
-    if n < degree + 1 then return nil end
+    if degree < 0 or n < degree + 1 then return nil end
+
+    local size = degree + 1
     local matrix = {}
     local vector = {}
-    for i = 1, degree + 1 do
-        matrix[i] = {}
-        for j = 1, degree + 1 do
+
+    for row = 1, size do
+        matrix[row] = {}
+        for column = 1, size do
             local sum = 0
-            for k = 1, n do
-                sum = sum + x[k] ^ (i + j - 2)
+            for index = 1, n do
+                sum = sum + x[index] ^ (row + column - 2)
             end
-            matrix[i][j] = sum
+            matrix[row][column] = sum
         end
+
         local sumY = 0
-        for k = 1, n do
-            sumY = sumY + y[k] * (x[k] ^ (i - 1))
+        for index = 1, n do
+            sumY = sumY + y[index] * (x[index] ^ (row - 1))
         end
-        vector[i] = sumY
+        vector[row] = sumY
     end
-    local coeffs = {}
-    for i = 1, degree + 1 do coeffs[i] = 0 end
-    for _ = 1, 100 do
-        local maxChange = 0
-        for i = 1, degree + 1 do
-            local sum = vector[i]
-            for j = 1, degree + 1 do
-                if i ~= j then
-                    sum = sum - matrix[i][j] * coeffs[j]
+
+    for column = 1, size do
+        local pivotRow = column
+        local pivotMagnitude = math.abs(matrix[column][column])
+
+        for row = column + 1, size do
+            local magnitude = math.abs(matrix[row][column])
+            if magnitude > pivotMagnitude then
+                pivotMagnitude = magnitude
+                pivotRow = row
+            end
+        end
+
+        if pivotMagnitude < EPSILON then return nil end
+
+        if pivotRow ~= column then
+            matrix[column], matrix[pivotRow] = matrix[pivotRow], matrix[column]
+            vector[column], vector[pivotRow] = vector[pivotRow], vector[column]
+        end
+
+        local pivot = matrix[column][column]
+        for entry = column, size do
+            matrix[column][entry] = matrix[column][entry] / pivot
+        end
+        vector[column] = vector[column] / pivot
+
+        for row = column + 1, size do
+            local factor = matrix[row][column]
+            if math.abs(factor) > EPSILON then
+                for entry = column, size do
+                    matrix[row][entry] = matrix[row][entry] - factor * matrix[column][entry]
                 end
-            end
-            if math.abs(matrix[i][i]) > EPSILON then
-                local newVal = sum / matrix[i][i]
-                maxChange = math.max(maxChange, math.abs(newVal - coeffs[i]))
-                coeffs[i] = newVal
+                vector[row] = vector[row] - factor * vector[column]
             end
         end
-        if maxChange < 1e-9 then break end
     end
-    return coeffs
+
+    local coefficients = {}
+    for row = size, 1, -1 do
+        local value = vector[row]
+        for column = row + 1, size do
+            value = value - matrix[row][column] * coefficients[column]
+        end
+        coefficients[row] = value
+    end
+
+    return coefficients
 end
 
 function MathUtils.Noise1D(x)
@@ -1231,7 +1412,10 @@ end
 local randomSeed = os.clock() * 1e6
 
 function MathUtils.SeedRandom(seed)
-    randomSeed = seed
+    if type(seed) ~= "number" or seed ~= seed then
+        seed = os.clock() * 1e6
+    end
+    randomSeed = math.floor(math.abs(seed)) % 233280
 end
 
 function MathUtils.Random()
@@ -1244,6 +1428,9 @@ function MathUtils.RandomRange(min, max)
 end
 
 function MathUtils.RandomInt(min, max)
+    min = math.floor(min)
+    max = math.floor(max)
+    if min > max then min, max = max, min end
     return math.floor(MathUtils.RandomRange(min, max + 1))
 end
 
@@ -1273,31 +1460,37 @@ function MathUtils.RandomChoice(arr)
 end
 
 function MathUtils.RandomWeighted(weights)
+    if type(weights) ~= "table" or #weights == 0 then return nil end
+
     local total = 0
-    for _, w in ipairs(weights) do total = total + w end
+    for _, weight in ipairs(weights) do
+        total = total + math.max(0, type(weight) == "number" and weight or 0)
+    end
     if total < EPSILON then return 1 end
+
     local roll = MathUtils.Random() * total
     local cumulative = 0
-    for i, w in ipairs(weights) do
-        cumulative = cumulative + w
-        if roll <= cumulative then return i end
+    for index, weight in ipairs(weights) do
+        cumulative = cumulative + math.max(0, type(weight) == "number" and weight or 0)
+        if roll < cumulative then return index end
     end
     return #weights
 end
 
 function MathUtils.BinomialDistribution(n, p, k)
-    if k < 0 or k > n then return 0 end
+    if k < 0 or k > n or k ~= math.floor(k) then return 0 end
+    p = MathUtils.Saturate(p)
     return MathUtils.Binomial(n, k) * (p ^ k) * ((1 - p) ^ (n - k))
 end
 
 function MathUtils.PoissonDistribution(lambda, k)
-    if k < 0 then return 0 end
+    if lambda < 0 or k < 0 or k ~= math.floor(k) then return 0 end
     return (lambda ^ k) * math.exp(-lambda) / MathUtils.Factorial(k)
 end
 
 function MathUtils.NormalPDF(x, mean, stdDev)
     mean = mean or 0
-    stdDev = stdDev or 1
+    stdDev = math.abs(stdDev or 1)
     if stdDev < EPSILON then return 0 end
     local exponent = -((x - mean) ^ 2) / (2 * stdDev * stdDev)
     return (1 / (stdDev * math.sqrt(TAU))) * math.exp(exponent)
@@ -1305,8 +1498,8 @@ end
 
 function MathUtils.NormalCDF(x, mean, stdDev)
     mean = mean or 0
-    stdDev = stdDev or 1
-    if stdDev < EPSILON then return 0 end
+    stdDev = math.abs(stdDev or 1)
+    if stdDev < EPSILON then return x < mean and 0 or 1 end
     return 0.5 * (1 + MathUtils.Erf((x - mean) / (stdDev * SQRT2)))
 end
 
@@ -1329,6 +1522,9 @@ function MathUtils.Erfc(x)
 end
 
 function MathUtils.InverseErf(x)
+    if x <= -1 then return -math.huge end
+    if x >= 1 then return math.huge end
+
     local a = 0.147
     local ln1x = math.log(1 - x * x)
     local term1 = 2 / (math.pi * a) + ln1x / 2
@@ -1338,8 +1534,10 @@ end
 
 function MathUtils.NormalQuantile(p, mean, stdDev)
     mean = mean or 0
-    stdDev = stdDev or 1
-    if p <= 0 or p >= 1 then return mean end
+    stdDev = math.abs(stdDev or 1)
+    if p <= 0 then return -math.huge end
+    if p >= 1 then return math.huge end
+    if stdDev <= EPSILON then return mean end
     return mean + stdDev * SQRT2 * MathUtils.InverseErf(2 * p - 1)
 end
 
@@ -1359,6 +1557,7 @@ function MathUtils.UniformPDF(a, b, x)
 end
 
 function MathUtils.ZScore(x, mean, stdDev)
+    stdDev = math.abs(stdDev or 0)
     if stdDev < EPSILON then return 0 end
     return (x - mean) / stdDev
 end
@@ -1392,8 +1591,15 @@ end
 function MathUtils.Covariance(x, y, sample)
     local n = math.min(#x, #y)
     if n < 2 then return 0 end
-    local meanX = MathUtils.ArrayMean(x)
-    local meanY = MathUtils.ArrayMean(y)
+
+    local sumX = 0
+    local sumY = 0
+    for i = 1, n do
+        sumX = sumX + x[i]
+        sumY = sumY + y[i]
+    end
+    local meanX = sumX / n
+    local meanY = sumY / n
     local sum = 0
     for i = 1, n do
         sum = sum + (x[i] - meanX) * (y[i] - meanY)
@@ -1571,7 +1777,7 @@ end
 
 function MathUtils.PingPong(x, length)
     if length <= 0 then return 0 end
-    local wrapped = MathUtils.Wrap(x, 0, 2 * length)
+    local wrapped = x % (2 * length)
     if wrapped > length then
         return 2 * length - wrapped
     end
@@ -1596,6 +1802,7 @@ end
 
 function MathUtils.TriangleWave(x, period)
     period = period or TAU
+    if period <= EPSILON then return 0 end
     local phase = (x % period) / period
     if phase < 0.5 then return phase * 4 - 1 end
     return 3 - phase * 4
@@ -1603,12 +1810,14 @@ end
 
 function MathUtils.SawtoothWave(x, period)
     period = period or TAU
+    if period <= EPSILON then return 0 end
     local phase = (x % period) / period
     return phase * 2 - 1
 end
 
 function MathUtils.SquareWave(x, period)
     period = period or TAU
+    if period <= EPSILON then return 0 end
     if (x % period) / period < 0.5 then return 1 end
     return -1
 end
@@ -1754,9 +1963,13 @@ function MathUtils.InterpolateAngle(from, to, t)
 end
 
 function MathUtils.DirectionToCFrame(direction, upVector)
+    if direction.Magnitude < EPSILON then
+        return CFrame.new()
+    end
+
     upVector = upVector or Vector3.new(0, 1, 0)
     local look = direction.Unit
-    if math.abs(look:Dot(upVector)) > 0.999 then
+    if upVector.Magnitude < EPSILON or math.abs(look:Dot(upVector.Unit)) > 0.999 then
         upVector = Vector3.new(1, 0, 0)
     end
     return CFrame.lookAt(Vector3.new(0, 0, 0), look, upVector)
@@ -1764,34 +1977,49 @@ end
 
 function MathUtils.CFrameFromTo(from, to, upVector)
     upVector = upVector or Vector3.new(0, 1, 0)
+    if (to - from).Magnitude < EPSILON then
+        return CFrame.new(from)
+    end
+    if upVector.Magnitude < EPSILON then
+        upVector = Vector3.new(0, 1, 0)
+    end
     return CFrame.lookAt(from, to, upVector)
 end
 
 function MathUtils.CFrameRotationBetween(a, b)
-    local axis = a:Cross(b)
-    if axis.Magnitude < EPSILON then
+    if a.Magnitude < EPSILON or b.Magnitude < EPSILON then
         return CFrame.new()
     end
-    local angle = math.acos(MathUtils.Clamp(a.Unit:Dot(b.Unit), -1, 1))
-    return CFrame.fromAxisAngle(axis.Unit, angle)
+
+    local from = a.Unit
+    local to = b.Unit
+    local dot = MathUtils.Clamp(from:Dot(to), -1, 1)
+    local axis = from:Cross(to)
+
+    if axis.Magnitude < EPSILON then
+        if dot >= 0 then
+            return CFrame.new()
+        end
+
+        local fallback = math.abs(from.X) < 0.9 and Vector3.new(1, 0, 0) or Vector3.new(0, 1, 0)
+        axis = from:Cross(fallback)
+    end
+
+    return CFrame.fromAxisAngle(axis.Unit, math.acos(dot))
 end
 
 function MathUtils.LerpCFrame(a, b, t)
-    local pos = a.Position:Lerp(b.Position, t)
-    local rot = a - a.Position
-    local rotB = b - b.Position
-    local q1 = rot:ToQuaternion()
-    local q2 = rotB:ToQuaternion()
-    local lerpedQ = q1:Lerp(q2, t)
-    return CFrame.new(pos) * CFrame.fromQuaternion(lerpedQ)
+    return a:Lerp(b, MathUtils.Saturate(t))
 end
 
 function MathUtils.SmoothCFrame(current, target, smoothing, deltaTime)
-    deltaTime = deltaTime or (1 / 60)
+    deltaTime = math.max(0, deltaTime or (1 / 60))
+    smoothing = math.max(0, smoothing or 0)
+    if deltaTime <= EPSILON or smoothing <= EPSILON then
+        return current
+    end
     local alpha = 1 - math.exp(-smoothing * deltaTime)
-    local pos = current.Position:Lerp(target.Position, alpha)
-    local rot = (current - current.Position):Lerp(target - target.Position, alpha)
-    return CFrame.new(pos) * rot
+    return current:Lerp(target, alpha)
 end
 
 function MathUtils.IsFiniteNumber(value)

@@ -184,22 +184,22 @@ VisualTab:Toggle({
 
 local function ConnectPlayer(player)
     if not player then return end
-    player.CharacterAdded:Connect(function()
+    undeitedhub.Track(player.CharacterAdded:Connect(function()
         task.wait(0.2)
         if anyESPToggleOn() then UpdateESP() end
-    end)
-    player.CharacterRemoving:Connect(function()
+    end))
+    undeitedhub.Track(player.CharacterRemoving:Connect(function()
         if anyESPToggleOn() then UpdateESP() end
-    end)
+    end))
 end
 
 for _, player in ipairs(game.Players:GetPlayers()) do
     ConnectPlayer(player)
 end
 
-game.Players.PlayerAdded:Connect(ConnectPlayer)
+undeitedhub.Track(game.Players.PlayerAdded:Connect(ConnectPlayer))
 
-game.Players.PlayerRemoving:Connect(function(player)
+undeitedhub.Track(game.Players.PlayerRemoving:Connect(function(player)
     if highlightMap[player] then
         pcall(highlightMap[player].Destroy, highlightMap[player])
         highlightMap[player] = nil
@@ -208,7 +208,7 @@ game.Players.PlayerRemoving:Connect(function(player)
         pcall(nameMap[player].Destroy, nameMap[player])
         nameMap[player] = nil
     end
-end)
+end))
 
 undeitedhub.DisableAll = undeitedhub.DisableAll or function() end
 local oldDisable = undeitedhub.DisableAll

@@ -1,21 +1,45 @@
 local function HttpGet(url)
-    if game and type(game.HttpGet) == "function" then
-        return game:HttpGet(url)
+    if type(url) ~= "string" or url == "" then
+        error("A valid URL is required")
     end
-    if game and type(game.HttpGetAsync) == "function" then
-        return game:HttpGetAsync(url)
+
+    local errors = {}
+    for _, methodName in ipairs({ "HttpGet", "HttpGetAsync" }) do
+        local ok, method = pcall(function()
+            return game and game[methodName]
+        end)
+
+        if ok and type(method) == "function" then
+            local requestOk, response = pcall(function()
+                return method(game, url)
+            end)
+
+            if requestOk and type(response) == "string" and response ~= "" then
+                return response
+            end
+
+            errors[#errors + 1] = tostring(response)
+        end
     end
-    error("Unsupported executor: missing game:HttpGet or game:HttpGetAsync")
+
+    if #errors == 0 then
+        error("Unsupported executor: missing game:HttpGet or game:HttpGetAsync")
+    end
+
+    error(table.concat(errors, " | "))
 end
 
-local function LoadString(script, chunkName)
-    if type(loadstring) == "function" then
-        return loadstring(script, chunkName)
+local function LoadString(source, chunkName)
+    if type(source) ~= "string" or source == "" then
+        return nil, "Empty script response"
     end
-    if type(load) == "function" then
-        return load(script, chunkName)
+
+    local loader = type(loadstring) == "function" and loadstring or type(load) == "function" and load
+    if not loader then
+        return nil, "Unsupported executor: missing loadstring or load"
     end
-    error("Unsupported executor: missing loadstring or load")
+
+    return loader(source, chunkName)
 end
 
 local WINDUI_URLS = {
@@ -25,28 +49,54 @@ local WINDUI_URLS = {
 }
 
 local WindUI = (function()
-    local lastErr = "unknown error"
-    for attempt = 1, 2 do
+    local lastError = "unknown error"
+
+    for attempt = 1, 3 do
         for _, url in ipairs(WINDUI_URLS) do
-            local ok, raw = pcall(HttpGet, url)
-            -- GitHub sometimes returns an HTML error page (504/429/404) instead of Lua
-            if ok and type(raw) == "string" and #raw > 0 and not raw:match("^%s*<") then
-                local fn, err = LoadString(raw, "WindUI")
-                if fn then
-                    local okRun, lib = pcall(fn)
-                    if okRun and lib then return lib end
-                    lastErr = tostring(lib)
+            local requestOk, source = pcall(HttpGet, url)
+            local isLua = requestOk
+                and type(source) == "string"
+                and #source > 0
+                and not source:match("^%s*<")
+
+            if isLua then
+                local compileOk, chunk, compileError = pcall(LoadString, source, "WindUI")
+                if compileOk and type(chunk) == "function" then
+                    local runOk, library = pcall(chunk)
+                    if runOk
+                        and type(library) == "table"
+                        and type(library.AddTheme) == "function"
+                        and type(library.SetTheme) == "function"
+                        and type(library.CreateWindow) == "function" then
+                        return library
+                    end
+                    lastError = runOk and "Invalid WindUI library response" or tostring(library)
                 else
-                    lastErr = tostring(err)
+                    lastError = tostring(compileError or chunk)
                 end
             else
-                lastErr = ok and ("non-Lua response from " .. url) or tostring(raw)
+                lastError = requestOk and ("Invalid response from " .. url) or tostring(source)
             end
         end
-        if task and task.wait then task.wait(1) end
+
+        if attempt < 3 and task and type(task.wait) == "function" then
+            task.wait(attempt)
+        end
     end
-    error("WindUI failed to load: " .. lastErr)
+
+    error("WindUI failed to load: " .. lastError)
 end)()
+
+local ElementBackgroundHover = Color3.fromRGB(255, 255, 255)
+pcall(function()
+    local creator = WindUI.Creator
+    if creator and type(creator.AddColor) == "function" then
+        local color = creator:AddColor("ElementBackground", "#ffffff", 1 / 10)
+        if color ~= nil then
+            ElementBackgroundHover = color
+        end
+    end
+end)
 
 local function DefineTheme(name, colors)
     WindUI:AddTheme({
@@ -79,7 +129,7 @@ local function DefineTheme(name, colors)
         TabBorder = colors.tabBorder,
         ElementBackground = colors.elementBackground,
         ElementBackgroundTransparency = 0.93,
-        ElementBackgroundHover = WindUI.Creator:AddColor("ElementBackground", "#ffffff", 1 / 10),
+        ElementBackgroundHover = ElementBackgroundHover,
         ElementTitle = colors.elementTitle,
         ElementDesc = colors.elementDesc,
         PopupBackground = colors.popupBackground,
@@ -913,6 +963,8 @@ DefineTheme("Cyber", {
     labelBackground = RGB(240, 249, 255),
 })
 
-WindUI:SetTheme("Default")
+pcall(function()
+    WindUI:SetTheme("Default")
+end)
 
 return WindUI

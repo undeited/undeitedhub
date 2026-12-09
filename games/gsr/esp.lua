@@ -153,6 +153,23 @@ local function UpdateESP()
     end
 end
 
+local function anyESPToggleOn()
+    return espEnabled or espNamesEnabled
+end
+
+local espLoopTask = nil
+
+local function startESPLoop()
+    if espLoopTask then return end
+    espLoopTask = task.spawn(function()
+        while anyESPToggleOn() and not undeitedhub.IsClosed() do
+            pcall(UpdateESP)
+            task.wait(0.5)
+        end
+        espLoopTask = nil
+    end)
+end
+
 local function RefreshESP()
     pcall(UpdateESP)
 end
@@ -174,6 +191,7 @@ VisualTab:Toggle({
                 ClearHighlights()
             end
             RefreshESP()
+            if state then startESPLoop() end
         end)
     end
 })
@@ -195,28 +213,29 @@ VisualTab:Toggle({
                 ClearNames()
             end
             RefreshESP()
+            if state then startESPLoop() end
         end)
     end
 })
 
 local function ConnectPlayer(player)
     if not player then return end
-    player.CharacterAdded:Connect(function()
+    undeitedhub.Track(player.CharacterAdded:Connect(function()
         task.wait(0.2)
         RefreshESP()
-    end)
-    player.CharacterRemoving:Connect(function()
+    end))
+    undeitedhub.Track(player.CharacterRemoving:Connect(function()
         RefreshESP()
-    end)
+    end))
 end
 
 for _, player in ipairs(game.Players:GetPlayers()) do
     ConnectPlayer(player)
 end
 
-game.Players.PlayerAdded:Connect(ConnectPlayer)
+undeitedhub.Track(game.Players.PlayerAdded:Connect(ConnectPlayer))
 
-game.Players.PlayerRemoving:Connect(function(player)
+undeitedhub.Track(game.Players.PlayerRemoving:Connect(function(player)
     if highlightMap[player] then
         pcall(highlightMap[player].Destroy, highlightMap[player])
         highlightMap[player] = nil
@@ -225,14 +244,15 @@ game.Players.PlayerRemoving:Connect(function(player)
         pcall(nameMap[player].Destroy, nameMap[player])
         nameMap[player] = nil
     end
-end)
+end))
 
-task.spawn(function()
-    while true do
+if anyESPToggleOn() then
+    task.spawn(function()
         task.wait(0.5)
-        pcall(UpdateESP)
-    end
-end)
+        startESPLoop()
+        RefreshESP()
+    end)
+end
 
 undeitedhub.DisableAll = undeitedhub.DisableAll or function() end
 local oldDisable = undeitedhub.DisableAll

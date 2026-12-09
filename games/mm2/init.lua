@@ -149,10 +149,18 @@ local function SaveSettings()
             toggleKey = undeitedhub.ToggleKey or config.toggleKey or "K",
         }
 
-        if writefile and makefolder then
-            makefolder("undeitedhub")
-            makefolder("undeitedhub/" .. GAME_FOLDER)
-            writefile(undeitedhub.SettingsFile, game:GetService("HttpService"):JSONEncode(data))
+        if writefile then
+            pcall(function()
+                if makefolder then
+                    if not isfolder or not isfolder("undeitedhub") then
+                        pcall(makefolder, "undeitedhub")
+                    end
+                    if not isfolder or not isfolder("undeitedhub/" .. GAME_FOLDER) then
+                        pcall(makefolder, "undeitedhub/" .. GAME_FOLDER)
+                    end
+                end
+                writefile(undeitedhub.SettingsFile, game:GetService("HttpService"):JSONEncode(data))
+            end)
         end
 
         _G.UNDEITEDHUB_STORAGE = _G.UNDEITEDHUB_STORAGE or {}
@@ -181,7 +189,14 @@ local Window = WindUI:CreateWindow({
     ScrollBarEnabled = false,
 })
 
-Window:SetToggleKey(Enum.KeyCode[undeitedhub.ToggleKey])
+local toggleKey = Enum.KeyCode[undeitedhub.ToggleKey]
+if not toggleKey then
+    undeitedhub.ToggleKey = "K"
+    toggleKey = Enum.KeyCode.K
+end
+if type(Window.SetToggleKey) == "function" then
+    Window:SetToggleKey(toggleKey)
+end
 
 undeitedhub.Window = Window
 undeitedhub.SaveSettings = SaveSettings

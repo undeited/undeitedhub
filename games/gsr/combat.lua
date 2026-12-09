@@ -21,7 +21,8 @@ local function SwingWeapon()
     end
 end
 
-game:GetService("RunService").Heartbeat:Connect(function()
+undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(function()
+    if undeitedhub.IsClosed() then return end
     if autoSwingEnabled and _G.UNDEITEDHUB_WINDOW_VISIBLE then
         local now = tick()
         if now - lastSwingTime >= SWING_COOLDOWN then
@@ -29,7 +30,7 @@ game:GetService("RunService").Heartbeat:Connect(function()
             pcall(SwingWeapon)
         end
     end
-end)
+end))
 
 CombatTab:Toggle({
     Title = "Auto Swing",

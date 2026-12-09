@@ -168,6 +168,12 @@ end
 
 local function getBossCenter(boss)
     if not boss then return nil end
+    local pivotOk, pivot = pcall(function()
+        return boss:GetPivot()
+    end)
+    if pivotOk and pivot then
+        return pivot.Position
+    end
     local sum = Vector3.zero
     local count = 0
     for _, d in ipairs(boss:GetDescendants()) do
@@ -529,7 +535,7 @@ local function startAutoBoss()
     chestClaimed = false
     savedCanCollide = nil
 
-    bossConnection = RunService.Heartbeat:Connect(onBossHeartbeat)
+    bossConnection = undeitedhub.Track(RunService.Heartbeat:Connect(onBossHeartbeat))
 end
 
 local function stopAutoBoss()
@@ -559,293 +565,6 @@ BossTab:Toggle({
 
 if autoBossEnabled then startAutoBoss() end
 
-local HALLOWEEN_BOSS_OPTIONS = { "Grim Reaper", "Pumpkin Titan", "Frankenbrute" }
-
-local function findBossOption(value)
-    if type(value) == "string" then
-        for _, v in ipairs(HALLOWEEN_BOSS_OPTIONS) do
-            if v == value then return v end
-        end
-    end
-    return HALLOWEEN_BOSS_OPTIONS[1]
-end
-
-local activeHalloweenFarmers = 0
-local sharedSavedCanCollide = nil
-local halloweenFarmers = {}
-
-local function createHalloweenBossFarmer(bossName, orbitSpeed, orbitBuffer)
-    orbitSpeed = orbitSpeed or 3
-    orbitBuffer = orbitBuffer or 2
-
-    local enabled = false
-    local connection = nil
-    local trackedBoss = nil
-    local orbitAngle = 0
-    local lastHeartbeat = 0
-    local lastPunch = 0
-
-    local function parseDisplayNumber(str)
-        if type(str) ~= "string" then return 0 end
-        local num = str:match("([%d%.]+)")
-        if not num then return 0 end
-        local n = tonumber(num) or 0
-        if str:find("K") then n = n * 1000
-        elseif str:find("M") then n = n * 1000000
-        elseif str:find("B") then n = n * 1000000000 end
-        return n
-    end
-
-    local function getBoss()
-        return workspace:FindFirstChild(bossName)
-    end
-
-    local function isTargetAlive(boss)
-        if not boss or not boss.Parent then return false end
-        local billboard = boss:FindFirstChild("halloweenBossHealth")
-            or boss:FindFirstChild("bossHealth")
-            or boss:FindFirstChild("BossHealth")
-        if not billboard then
-            for _, d in ipairs(boss:GetChildren()) do
-                if d:IsA("BillboardGui") then
-                    billboard = d
-                    break
-                end
-            end
-        end
-        if billboard and billboard:IsA("BillboardGui") then
-            if not billboard.Enabled then return false end
-            local bar = billboard:FindFirstChild("Bar", true)
-            local healthLabel = bar and bar:FindFirstChild("Health", true)
-            if healthLabel and healthLabel:IsA("TextLabel") then
-                local text = healthLabel.Text or ""
-                local curStr = text:match("([%d%.]+%a*)%s*/")
-                if curStr then
-                    return parseDisplayNumber(curStr) > 0
-                end
-            end
-        end
-        local hum = boss:FindFirstChildOfClass("Humanoid")
-        if hum then return hum.Health > 0 end
-        return true
-    end
-
-    local function getTargetAnchor(boss)
-        if not boss then return nil end
-        local hitbox = boss:FindFirstChild("BossDamageHitbox")
-        if hitbox and hitbox:IsA("BasePart") then return hitbox end
-        local root = boss:FindFirstChild("RootPart")
-        if root and root:IsA("BasePart") then return root end
-        local hrp = boss:FindFirstChild("HumanoidRootPart")
-        if hrp and hrp:IsA("BasePart") then return hrp end
-        if boss.PrimaryPart then return boss.PrimaryPart end
-        for _, d in ipairs(boss:GetDescendants()) do
-            if d:IsA("BasePart") then return d end
-        end
-        return nil
-    end
-
-    local function getTargetCenter(boss)
-        if not boss then return nil end
-        local root = boss:FindFirstChild("RootPart")
-        if root and root:IsA("BasePart") then return root.Position end
-        local prim = boss.PrimaryPart
-        if prim then return prim.Position end
-        return getBossCenter(boss)
-    end
-
-    local function disableCollision()
-        local hrp = getHRP()
-        if not hrp then return end
-        pcall(function() hrp.CanCollide = false end)
-    end
-
-    local function orbit(anchor, boss)
-        local hrp = getHRP()
-        if not hrp or not anchor then return end
-        local anchorPos = anchor.Position
-        local center = getTargetCenter(boss) or anchorPos
-        local aimPoint = anchorPos
-        local now = tick()
-        local dt = now - lastHeartbeat
-        lastHeartbeat = now
-        if dt <= 0 or dt > 0.5 then dt = 1 / 60 end
-        orbitAngle = orbitAngle + orbitSpeed * dt
-        local radius = ORBIT_RADIUS
-        local orbitPos = Vector3.new(
-            center.X + math.cos(orbitAngle) * radius,
-            anchorPos.Y,
-            center.Z + math.sin(orbitAngle) * radius
-        )
-        local aimCFrame = CFrame.lookAt(orbitPos, aimPoint)
-        pcall(function()
-            hrp.CFrame = aimCFrame
-            hrp.AssemblyLinearVelocity = Vector3.zero
-            hrp.AssemblyAngularVelocity = Vector3.zero
-        end)
-        syncCameraToAim(orbitPos, aimPoint)
-    end
-
-    local function onHeartbeat()
-        if not enabled then return end
-        if not _G.UNDEITEDHUB_WINDOW_VISIBLE then return end
-
-        local hum = getHumanoid()
-        if not hum or hum.Health <= 0 then
-            trackedBoss = nil
-            return
-        end
-
-        clearMachineInUse()
-
-        local boss = getBoss()
-        if not boss or not isTargetAlive(boss) then
-            trackedBoss = nil
-            return
-        end
-
-        local anchor = getTargetAnchor(boss)
-        if not anchor or not anchor.Parent then
-            trackedBoss = nil
-            return
-        end
-
-        if trackedBoss ~= boss then
-            trackedBoss = boss
-            orbitAngle = 0
-            lastHeartbeat = tick()
-        end
-
-        disableCollision()
-        orbit(anchor, boss)
-
-        local now = tick()
-        if now - lastPunch >= getPunchAttackTime() then
-            lastPunch = now
-            firePunch()
-        end
-    end
-
-    local function start()
-        if enabled then return end
-        enabled = true
-
-        activeHalloweenFarmers = activeHalloweenFarmers + 1
-        if activeHalloweenFarmers == 1 then
-            setBodyMovementEnabled(false)
-            acquireScriptableCamera()
-            local hrp = getHRP()
-            if hrp then
-                sharedSavedCanCollide = hrp.CanCollide
-                pcall(function() hrp.CanCollide = false end)
-            end
-        end
-
-        trackedBoss = nil
-        orbitAngle = 0
-        lastHeartbeat = tick()
-        lastPunch = 0
-        connection = RunService.Heartbeat:Connect(onHeartbeat)
-    end
-
-    local function stop()
-        if not enabled then return end
-        enabled = false
-        if connection then
-            connection:Disconnect()
-            connection = nil
-        end
-        trackedBoss = nil
-
-        activeHalloweenFarmers = math.max(0, activeHalloweenFarmers - 1)
-        if activeHalloweenFarmers == 0 then
-            local hrp = getHRP()
-            if hrp and sharedSavedCanCollide ~= nil then
-                pcall(function() hrp.CanCollide = sharedSavedCanCollide end)
-            end
-            sharedSavedCanCollide = nil
-            setBodyMovementEnabled(true)
-            releaseScriptableCamera()
-        end
-    end
-
-    return {
-        start = start,
-        stop = stop,
-        isEnabled = function() return enabled end,
-    }
-end
-
-local grimReaperFarmer = createHalloweenBossFarmer("Grim Reaper", 3, 2)
-local pumpkinTitanFarmer = createHalloweenBossFarmer("Pumpkin Titan", 3, 2)
-local frankenbruteFarmer = createHalloweenBossFarmer("Frankenbrute", 3, 2)
-table.insert(halloweenFarmers, grimReaperFarmer)
-table.insert(halloweenFarmers, pumpkinTitanFarmer)
-table.insert(halloweenFarmers, frankenbruteFarmer)
-
-local function getFarmerForBoss(name)
-    if name == "Grim Reaper" then return grimReaperFarmer end
-    if name == "Pumpkin Titan" then return pumpkinTitanFarmer end
-    if name == "Frankenbrute" then return frankenbruteFarmer end
-    return nil
-end
-
-local selectedHalloweenBoss = findBossOption(undeitedhub.Toggles.halloweenBossSelection)
-local autoHalloweenEnabled = undeitedhub.Toggles.autoHalloweenBoss or false
-
-undeitedhub.Toggles.halloweenBossSelection = selectedHalloweenBoss
-undeitedhub.Toggles.autoHalloweenBoss = autoHalloweenEnabled
-
-local function stopAllHalloween()
-    for _, farmer in ipairs(halloweenFarmers) do
-        if farmer.isEnabled() then farmer.stop() end
-    end
-end
-
-local function applyHalloweenSelection()
-    if not autoHalloweenEnabled then
-        stopAllHalloween()
-        return
-    end
-    local target = getFarmerForBoss(selectedHalloweenBoss)
-    for _, farmer in ipairs(halloweenFarmers) do
-        if farmer == target then
-            if not farmer.isEnabled() then farmer.start() end
-        else
-            if farmer.isEnabled() then farmer.stop() end
-        end
-    end
-end
-
-local halloweenDropdown = BossTab:Dropdown({
-    Title = "Halloween Boss",
-    Values = HALLOWEEN_BOSS_OPTIONS,
-    Value = selectedHalloweenBoss,
-    Callback = function(value)
-        selectedHalloweenBoss = findBossOption(value)
-        undeitedhub.Toggles.halloweenBossSelection = selectedHalloweenBoss
-        if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
-        applyHalloweenSelection()
-    end
-})
-
-BossTab:Toggle({
-    Title = "Auto Halloween Boss Farm",
-    Value = autoHalloweenEnabled,
-    Callback = function(state)
-        autoHalloweenEnabled = state
-        undeitedhub.Toggles.autoHalloweenBoss = state
-        if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
-        applyHalloweenSelection()
-    end
-})
-
-task.defer(function()
-    pcall(function() halloweenDropdown:Set(selectedHalloweenBoss) end)
-end)
-
-if autoHalloweenEnabled then applyHalloweenSelection() end
-
 local oldDisable = undeitedhub.DisableAll or function() end
 undeitedhub.DisableAll = function()
     if autoBossEnabled then
@@ -862,12 +581,6 @@ undeitedhub.DisableAll = function()
         releaseE()
         setBodyMovementEnabled(true)
         releaseScriptableCamera()
-    end
-
-    if autoHalloweenEnabled then
-        autoHalloweenEnabled = false
-        undeitedhub.Toggles.autoHalloweenBoss = false
-        stopAllHalloween()
     end
 
     oldDisable()

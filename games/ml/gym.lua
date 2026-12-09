@@ -541,7 +541,7 @@ local function startAutoFarm()
     lastCharacter = nil
     unseatUntil = 0
     refreshPinned()
-    heartbeatConn = RunService.Heartbeat:Connect(onHeartbeat)
+    heartbeatConn = undeitedhub.Track(RunService.Heartbeat:Connect(onHeartbeat))
 end
 
 local function stopAutoFarm()

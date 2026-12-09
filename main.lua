@@ -1,13 +1,22 @@
 local BASE_URL = "https://raw.githubusercontent.com/undeited/undeitedhub/main/"
 
 local function HttpGet(url)
-    if game and type(game.HttpGet) == "function" then
-        return game:HttpGet(url)
+    local errors = {}
+    for _, methodName in ipairs({ "HttpGet", "HttpGetAsync" }) do
+        local ok, method = pcall(function()
+            return game and game[methodName]
+        end)
+        if ok and type(method) == "function" then
+            local requestOk, result = pcall(function()
+                return method(game, url)
+            end)
+            if requestOk and type(result) == "string" and result ~= "" then
+                return result
+            end
+            errors[#errors + 1] = tostring(result)
+        end
     end
-    if game and type(game.HttpGetAsync) == "function" then
-        return game:HttpGetAsync(url)
-    end
-    error("Unsupported executor: missing game:HttpGet or game:HttpGetAsync")
+    error(#errors > 0 and table.concat(errors, " | ") or "HTTP requests are unavailable")
 end
 
 local function LoadString(script, chunkName)
@@ -58,7 +67,11 @@ if undeitedhub then
 end
 
 local function Fetch(url)
-    return HttpGet(url)
+    local source = HttpGet(url)
+    if type(source) ~= "string" or source == "" or source:match("^%s*<") then
+        error("Invalid script response: " .. tostring(url))
+    end
+    return source
 end
 
 local function LoadScript(name)
@@ -67,12 +80,6 @@ local function LoadScript(name)
     if not fn then error(err) end
     return fn()
 end
-
-pcall(function()
-    local bypass = Fetch(BASE_URL .. "shared/adonisbypass.lua")
-    local fn = LoadString(bypass, "shared/adonisbypass.lua")
-    if fn then fn() end
-end)
 
 local gamesList = Fetch(BASE_URL .. "games.lua")
 local games = assert(LoadString(gamesList, "games"))()
@@ -92,4 +99,14 @@ if not gameEntry then
 end
 
 _G.UNDEITEDHUB_WINDOW_VISIBLE = true
-LoadScript(gameEntry)
+local ok, err = pcall(LoadScript, gameEntry)
+if not ok then
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = "Undeited Hub",
+            Text = tostring(err):sub(1, 200),
+            Duration = 6,
+        })
+    end)
+    _G.UNDEITEDHUB_WINDOW_VISIBLE = false
+end

@@ -70,11 +70,11 @@ local function createOrbitToggle(targetName, targetPath, defaultRadius, defaultS
         end
 
         orbitAngle = 0
-        orbitHeartbeatConn = RunService.Heartbeat:Connect(function(deltaTime)
-            if isOrbiting then
+        orbitHeartbeatConn = undeitedhub.Track(RunService.Heartbeat:Connect(function(deltaTime)
+            if isOrbiting and not undeitedhub.IsClosed() then
                 pcall(orbitPlayer, deltaTime)
             end
-        end)
+        end))
 
         if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
         pcall(WindUI.Notify, WindUI, { Title = "Orbit around " .. targetName, Content = "Enabled", Duration = 2 })
