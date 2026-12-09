@@ -147,11 +147,16 @@ local function IsPlayerInLobby(player)
 end
 
 local function IsRoundActive()
+    if not roundTimer or not roundTimer.Parent then
+        roundTimer = workspace:FindFirstChild("RoundTimerPart")
+    end
     if not roundTimer then
         return not IsInLobby()
     end
     local time = roundTimer:GetAttribute("Time")
-    if time == nil then return not IsInLobby() end
+    if type(time) ~= "number" then
+        return not IsInLobby()
+    end
     return time > 0
 end
 
@@ -220,12 +225,12 @@ local function GetPlayerRole(player)
     return detectRoleFromTools(player)
 end
 
-local function GetPlayerRoleColor(player)
+local function GetPlayerRoleColor(player, murderer, sheriff)
     if not config or not config.colors then return Color3.new(1, 1, 1) end
-    if undeitedhub.GetCurrentMurderer and undeitedhub.GetCurrentMurderer() == player then
+    if murderer == player then
         return config.colors.murderer or Color3.fromRGB(255, 0, 0)
     end
-    if undeitedhub.GetCurrentSheriff and undeitedhub.GetCurrentSheriff() == player then
+    if sheriff == player then
         return config.colors.sheriff or Color3.fromRGB(0, 100, 255)
     end
     local role = GetPlayerRole(player)
@@ -283,6 +288,8 @@ function UpdateESP()
     end
 
     local localPlayer = game.Players.LocalPlayer
+    local murderer = undeitedhub.GetCurrentMurderer and undeitedhub.GetCurrentMurderer() or nil
+    local sheriff = undeitedhub.GetCurrentSheriff and undeitedhub.GetCurrentSheriff() or nil
     local seen = {}
 
     for _, player in ipairs(game.Players:GetPlayers()) do
@@ -302,7 +309,7 @@ function UpdateESP()
             if not humanoid or humanoid.Health <= 0 then continue end
         end
 
-        local roleColor = GetPlayerRoleColor(player)
+        local roleColor = GetPlayerRoleColor(player, murderer, sheriff)
 
         local highlight = highlightMap[player]
         if not highlight then

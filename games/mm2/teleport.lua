@@ -46,6 +46,16 @@ local function LoadMapNames()
         end
     end
 
+    if #out == 0 then
+        out = {
+            "House2", "BioLab", "Office3", "Hospital3", "Factory", "MilBase",
+            "Bank2", "Hotel2", "Mansion2", "PoliceStation", "ResearchFacility",
+            "Workplace", "Pier", "BeachResort", "Yacht", "Hospital2014",
+            "Hotel2014", "Office2014", "VampireCastle", "Barn", "Manor",
+            "Spaceship", "Farmhouse", "HauntedHouse2", "Mineshaft"
+        }
+    end
+
     undeitedhub.MM2Maps = out
     return out
 end
@@ -53,14 +63,14 @@ end
 local MAP_NAMES = LoadMapNames()
 
 local function getCurrentMap()
-    for _, obj in pairs(workspace:GetChildren()) do
-        if obj:IsA("Model") and obj:FindFirstChild("CoinContainer") and obj:FindFirstChild("Spawns") then
+    for _, obj in ipairs(workspace:GetChildren()) do
+        if obj:IsA("Model") and obj:FindFirstChild("CoinContainer") then
             return obj
         end
     end
     for _, name in ipairs(MAP_NAMES) do
         local map = workspace:FindFirstChild(name)
-        if map and map:IsA("Model") then
+        if map and map:IsA("Model") and map:FindFirstChild("Spawns") then
             return map
         end
     end
@@ -82,8 +92,8 @@ end
 local function GetSpawnPoints(folder)
     if not folder then return {} end
     local points = {}
-    for _, child in ipairs(folder:GetChildren()) do
-        if child:IsA("BasePart") then
+    for _, child in ipairs(folder:GetDescendants()) do
+        if child:IsA("BasePart") and child:IsDescendantOf(folder) then
             table.insert(points, child)
         end
     end
@@ -102,7 +112,9 @@ local function TeleportToRandomSpawn(spawnFolder)
     if not char then return false, "Character not found" end
     local root = char:FindFirstChild("HumanoidRootPart")
     if not root then return false, "HumanoidRootPart not found" end
-    root.CFrame = CFrame.new(spawn.Position + Vector3.new(0, 2, 0))
+    local pivot = char:GetPivot()
+    local rotation = pivot - pivot.Position
+    char:PivotTo(CFrame.new(spawn.Position + Vector3.new(0, 2, 0)) * rotation)
     return true, "Teleported successfully"
 end
 
@@ -126,13 +138,7 @@ local function TeleportToLobby()
 end
 
 local function TeleportToCurrentMap()
-    local map = nil
-    for _, child in ipairs(workspace:GetChildren()) do
-        if child:IsA("Model") and child:FindFirstChild("CoinContainer") then
-            map = child
-            break
-        end
-    end
+    local map = getCurrentMap()
     if not map then
         SafeNotify({ Title = "Error", Content = "Could not find current map", Duration = 2 })
         return

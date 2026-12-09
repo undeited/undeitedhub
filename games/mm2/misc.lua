@@ -384,6 +384,7 @@ MiscTab:Button({
 
 local antiFlingEnabled = undeitedhub.Toggles.antiFlingEnabled or false
 local antiFlingGuards = {}
+local antiFlingOriginals = {}
 local antiFlingDescConn = nil
 local antiFlingToggle = nil
 local settingAntiFlingToggle = false
@@ -400,6 +401,10 @@ local function guardPart(part)
     if not part or antiFlingGuards[part] or isLocalPart(part) then return end
 
     pcall(function()
+        antiFlingOriginals[part] = {
+            CanCollide = part.CanCollide,
+            CustomPhysicalProperties = part.CustomPhysicalProperties,
+        }
         part.CustomPhysicalProperties = PhysicalProperties.new(0.0001, 0, 0, 0, 0)
     end)
 
@@ -411,6 +416,7 @@ local function guardPart(part)
                 pcall(function() conn:Disconnect() end)
             end
             antiFlingGuards[part] = nil
+            antiFlingOriginals[part] = nil
             return
         end
         if not _G.UNDEITEDHUB_WINDOW_VISIBLE or _G.UNDEITEDHUB_AUTOFARM_MOVING then return end
@@ -457,7 +463,15 @@ local function setAntiFling(state, fromToggle)
         end
         for part, conn in pairs(antiFlingGuards) do
             pcall(function() conn:Disconnect() end)
+            local original = antiFlingOriginals[part]
+            if original and part and part.Parent then
+                pcall(function()
+                    part.CanCollide = original.CanCollide
+                    part.CustomPhysicalProperties = original.CustomPhysicalProperties
+                end)
+            end
             antiFlingGuards[part] = nil
+            antiFlingOriginals[part] = nil
         end
     end
 
@@ -864,7 +878,15 @@ undeitedhub.OnClose(function()
     end
     for part, conn in pairs(antiFlingGuards) do
         pcall(function() conn:Disconnect() end)
+        local original = antiFlingOriginals[part]
+        if original and part and part.Parent then
+            pcall(function()
+                part.CanCollide = original.CanCollide
+                part.CustomPhysicalProperties = original.CustomPhysicalProperties
+            end)
+        end
         antiFlingGuards[part] = nil
+        antiFlingOriginals[part] = nil
     end
 
     walkFlingEnabled = false

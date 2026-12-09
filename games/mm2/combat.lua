@@ -777,7 +777,9 @@ undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(function()
         local _, _, cooldown = AutoTuneConfig()
         if now - lastShootTime >= cooldown then
             lastShootTime = now
-            pcall(ShootAtMurderer)
+            task.spawn(function()
+                pcall(ShootAtMurderer)
+            end)
         end
     end
 end))
@@ -913,56 +915,47 @@ local function GrabGun(gunDrop, silent)
     isGrabbing = true
     local collected = false
     local offset = Vector3.new(0, 1, 0)
-    while true do
-        if undeitedhub.IsClosed() then break end
-        if not gunDrop.Parent then
-            if not silent then notify("Grab Gun", "GunDrop disappeared") end
-            break
-        end
-        local targetPos = rootPart.Position + offset
-        if gunDrop:IsA("BasePart") then
-            gunDrop.Position = targetPos
-        elseif gunDrop:IsA("Model") and gunDrop.PrimaryPart then
-            gunDrop:SetPrimaryPartCFrame(CFrame.new(targetPos))
-        else
-            local parts = gunDrop:GetDescendants()
-            for _, part in ipairs(parts) do
-                if part:IsA("BasePart") then
-                    part.Position = targetPos
-                    break
-                end
+    local startedAt = os.clock()
+    local success = pcall(function()
+        while os.clock() - startedAt < 8 do
+            if undeitedhub.IsClosed() or not gunDrop.Parent or not rootPart.Parent then
+                break
+            end
+            if not character.Parent or not IsRoundActive() or not IsPlayerAlive() then
+                break
+            end
+            if IsLocalPlayerMurderer() or PlayerHasTool(localPlayer, "Knife") then
+                break
+            end
+
+            local targetPos = rootPart.Position + offset
+            if gunDrop:IsA("BasePart") then
+                gunDrop.CFrame = CFrame.new(targetPos)
+            elseif gunDrop:IsA("Model") then
+                gunDrop:PivotTo(CFrame.new(targetPos))
+            else
+                break
+            end
+
+            task.wait(0.05)
+
+            local backpack = localPlayer:FindFirstChildOfClass("Backpack")
+            if (backpack and backpack:FindFirstChild("Gun")) or character:FindFirstChild("Gun") then
+                collected = true
+                break
             end
         end
-        task.wait(0.05)
-        if localPlayer.Backpack and localPlayer.Backpack:FindFirstChild("Gun") then
-            collected = true
-        elseif character and character:FindFirstChild("Gun") then
-            collected = true
-        end
-        if collected then
-            break
-        end
-        if not gunDrop.Parent then
-            break
-        end
-        if IsLocalPlayerMurderer() then
-            break
-        end
-        if PlayerHasTool(localPlayer, "Knife") then
-            break
-        end
-        if not IsRoundActive() or not IsPlayerAlive() then
-            break
-        end
-    end
+    end)
     isGrabbing = false
+
     if collected then
         if not silent then
             SafeNotify({ Title = "Grab Gun", Content = "Gun grabbed successfully!", Duration = 2 })
         end
     else
         if not silent then
-            SafeNotify({ Title = "Grab Gun", Content = "Failed to grab gun", Duration = 2 })
+            local message = success and "Gun was not collected before the timeout" or "Gun collection failed"
+            SafeNotify({ Title = "Grab Gun", Content = message, Duration = 2 })
         end
     end
 end
@@ -1000,7 +993,9 @@ local function ToggleAutoGrab(state)
         end
         gunDropAddedConnection = undeitedhub.Track(workspace.DescendantAdded:Connect(function(obj)
             if autoGrabGunEnabled and obj.Name == "GunDrop" then
-                pcall(AttemptAutoGrab)
+                task.spawn(function()
+                    pcall(AttemptAutoGrab)
+                end)
             end
         end))
         SafeNotify({ Title = "Auto Grab Gun", Content = "Enabled", Duration = 2 })

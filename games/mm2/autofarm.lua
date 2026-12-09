@@ -515,10 +515,7 @@ local function CollectCoins()
         return
     end
     local coinServers = GetAllActiveCoinServers()
-    if refreshNeeded then
-        coinServers = GetAllActiveCoinServers()
-        refreshNeeded = false
-    end
+    refreshNeeded = false
     if #coinServers == 0 then
         task.wait(0.5)
         return

@@ -1,13 +1,26 @@
 local BASE_URL = "https://raw.githubusercontent.com/undeited/undeitedhub/main/"
 
 local function HttpGet(url)
+    local errors = {}
     if game and type(game.HttpGet) == "function" then
-        return game:HttpGet(url)
+        local ok, result = pcall(function()
+            return game:HttpGet(url)
+        end)
+        if ok and type(result) == "string" and result ~= "" then
+            return result
+        end
+        errors[#errors + 1] = tostring(result)
     end
     if game and type(game.HttpGetAsync) == "function" then
-        return game:HttpGetAsync(url)
+        local ok, result = pcall(function()
+            return game:HttpGetAsync(url)
+        end)
+        if ok and type(result) == "string" and result ~= "" then
+            return result
+        end
+        errors[#errors + 1] = tostring(result)
     end
-    error("Unsupported executor: missing game:HttpGet or game:HttpGetAsync")
+    error(#errors > 0 and table.concat(errors, " | ") or "HTTP requests are unavailable")
 end
 
 local function LoadString(script, chunkName)
@@ -21,9 +34,14 @@ local function LoadString(script, chunkName)
 end
 
 local function LoadScript(name)
-    local script = HttpGet(BASE_URL .. name)
-    local fn, err = LoadString(script, name)
-    if not fn then error(err) end
+    local source = HttpGet(BASE_URL .. name)
+    if type(source) ~= "string" or source == "" then
+        error("Empty script response: " .. tostring(name))
+    end
+    local fn, err = LoadString(source, name)
+    if type(fn) ~= "function" then
+        error(err or "Unable to compile script: " .. tostring(name))
+    end
     return fn()
 end
 
@@ -183,20 +201,26 @@ local function SafeLoad(name)
     local success, err = pcall(LoadScript, name)
     if not success then
         local errMsg = tostring(err):sub(1, 200)
-        pcall(function()
-            WindUI:Notify({
-                Title = "Error: " .. name,
-                Content = errMsg,
-                Duration = 6,
-            })
+        local notified = pcall(function()
+            if WindUI and type(WindUI.Notify) == "function" then
+                WindUI:Notify({
+                    Title = "Error: " .. name,
+                    Content = errMsg,
+                    Duration = 6,
+                })
+            else
+                error("Notification service unavailable")
+            end
         end)
-        pcall(function()
-            game:GetService("StarterGui"):SetCore("SendNotification", {
-                Title = "Error: " .. name,
-                Text = errMsg,
-                Duration = 6,
-            })
-        end)
+        if not notified then
+            pcall(function()
+                game:GetService("StarterGui"):SetCore("SendNotification", {
+                    Title = "Error: " .. name,
+                    Text = errMsg,
+                    Duration = 6,
+                })
+            end)
+        end
     end
 end
 

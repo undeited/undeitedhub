@@ -221,7 +221,7 @@ end
 local activeFling = nil
 
 local function FlingPlayer(target, silent)
-    if not target or target == game.Players.LocalPlayer then
+    if activeFling or not target or target == game.Players.LocalPlayer then
         return false
     end
 
@@ -439,7 +439,9 @@ undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(function()
                     local hum = char:FindFirstChildOfClass("Humanoid")
                     if hum and hum.Health > 0 and not IsPlayerInLobby(target) then
                         lastFlingMurdererTime = now
-                        pcall(FlingPlayer, target, true)
+                        task.spawn(function()
+                            pcall(FlingPlayer, target, true)
+                        end)
                     end
                 end
             end
@@ -457,7 +459,9 @@ undeitedhub.Track(game:GetService("RunService").Heartbeat:Connect(function()
                     if hum and hum.Health > 0 and not IsPlayerInLobby(target) then
                         if char:FindFirstChild("Gun") or target.Backpack:FindFirstChild("Gun") then
                             lastFlingSheriffTime = now
-                            pcall(FlingPlayer, target, true)
+                            task.spawn(function()
+                                pcall(FlingPlayer, target, true)
+                            end)
                         end
                     end
                 end
