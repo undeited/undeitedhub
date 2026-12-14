@@ -421,9 +421,9 @@ local function guardPart(part)
         end
         if not _G.UNDEITEDHUB_WINDOW_VISIBLE or _G.UNDEITEDHUB_AUTOFARM_MOVING then return end
         pcall(function()
-            part.AssemblyLinearVelocity  = Vector3.zero
+            part.AssemblyLinearVelocity = Vector3.zero
             part.AssemblyAngularVelocity = Vector3.zero
-            part.CanCollide              = false
+            part.CanCollide = false
         end)
     end)
     antiFlingGuards[part] = conn
@@ -600,8 +600,6 @@ end
 
 local walkFlingEnabled = undeitedhub.Toggles.walkFlingEnabled or false
 local walkFlingSession = 0
-local walkFlingToggle = nil
-local settingWalkFlingToggle = false
 
 local function stopWalkFling()
     walkFlingSession = walkFlingSession + 1
@@ -609,6 +607,7 @@ end
 
 local function startWalkFling()
     if not walkFlingEnabled or undeitedhub.IsClosed() then return end
+
     walkFlingSession = walkFlingSession + 1
     local mySession = walkFlingSession
     local RunService = game:GetService("RunService")
@@ -641,7 +640,7 @@ local function startWalkFling()
     end)
 end
 
-local function setWalkFling(state, fromToggle)
+local function setWalkFling(state)
     walkFlingEnabled = state
     undeitedhub.Toggles.walkFlingEnabled = state
     if undeitedhub.SaveSettings then undeitedhub.SaveSettings() end
@@ -654,24 +653,10 @@ local function setWalkFling(state, fromToggle)
 
     SafeNotify({
         Title = "Walk Fling",
-        Content = state and "Enabled (Q to toggle)" or "Disabled",
+        Content = state and "Enabled" or "Disabled",
         Duration = 2,
     })
-
-    if not fromToggle and walkFlingToggle then
-        settingWalkFlingToggle = true
-        pcall(function() walkFlingToggle:SetValue(state) end)
-        settingWalkFlingToggle = false
-    end
 end
-
-undeitedhub.Track(game:GetService("UserInputService").InputBegan:Connect(function(input, gameProcessed)
-    if gameProcessed then return end
-    if undeitedhub.IsClosed() then return end
-    if input.KeyCode == Enum.KeyCode.Q then
-        setWalkFling(not walkFlingEnabled)
-    end
-end))
 
 undeitedhub.Track(game.Players.LocalPlayer.CharacterAdded:Connect(function()
     if walkFlingEnabled then
@@ -679,12 +664,11 @@ undeitedhub.Track(game.Players.LocalPlayer.CharacterAdded:Connect(function()
     end
 end))
 
-walkFlingToggle = MiscTab:Toggle({
+MiscTab:Toggle({
     Title = "Walk Fling",
     Value = walkFlingEnabled,
     Callback = function(state)
-        if settingWalkFlingToggle then return end
-        setWalkFling(state, true)
+        setWalkFling(state)
     end
 })
 
